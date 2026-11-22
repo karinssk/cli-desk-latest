@@ -277,6 +277,21 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // Images pasted with Ctrl+V (saved by handlers.saveClipboardImage), for the
+  // in-terminal thumbnails. Strict filename match; local requests only.
+  const clipImg = req.method === 'GET' && /^\/clipboard-images\/(clipboard-\d+-[0-9a-f]{8}\.(png|jpg|gif|webp))$/.exec(req.url);
+  if (clipImg) {
+    if (!require('./http-util').isLoopback(req)) return res.writeHead(404).end();
+    const file = join(require('./paths').DATA_DIR, 'clipboard-images', clipImg[1]);
+    const types = { png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
+    require('fs').stat(file, (err, st) => {
+      if (err || !st.isFile()) return res.writeHead(404).end();
+      res.writeHead(200, { 'Content-Type': types[clipImg[2]], 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff' });
+      require('fs').createReadStream(file).on('error', () => res.end()).pipe(res);
+    });
+    return;
+  }
+
   // Agent discovery bridge used by the `clideck agents` CLI command.
   if (req.method === 'GET' && req.url.startsWith('/api/session/agents')) {
     require('./session-agents').handleHttp(req, res, sessions, () => config.load());

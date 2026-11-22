@@ -224,6 +224,74 @@ function sendInputWithAttachments(id, data) {
   flush();
 }
 
+// --- Inline thumbnails for pasted images that appear in terminal output ---
+
+const CLIP_IMG_RE = /clipboard-images[\\/](clipboard-\d+-[0-9a-f]{8}\.(?:png|jpg|gif|webp))/g;
+const THUMB_ROWS = 6;
+const THUMB_PX = 220;
+
+// Watches the buffer for paths of images pasted via Ctrl+V and pins a
+// thumbnail (click = full view) to the right edge of the line that shows it.
+// Decorations follow their line as output scrolls; if the agent's TUI redraws
+// that line with other text, the thumbnail is removed.
+function setupInlineImages(term) {
+  const decos = new Map(); // filename -> { marker, decoration }
+  let timer = 0;
+  const logicalLine = (buf, y) => {
+    let s = buf.getLine(y)?.translateToString(true) || '';
+    for (let k = y + 1; k < buf.length && buf.getLine(k)?.isWrapped; k++) s += buf.getLine(k).translateToString(true);
+    return s;
+  };
+  const drop = (name) => { const d = decos.get(name); d?.decoration?.dispose(); d?.marker.dispose(); decos.delete(name); };
+  const scan = () => {
+    timer = 0;
+    const buf = term.buffer.active;
+    if (buf.type !== 'normal') return;
+    for (const [name, d] of decos) {
+      if (d.marker.isDisposed || d.marker.line < 0 || !logicalLine(buf, d.marker.line).includes(name)) drop(name);
+    }
+    const cursorAbs = buf.baseY + buf.cursorY;
+    const start = Math.max(0, buf.length - term.rows - 400);
+    // Skip the live input box around the cursor: the path is typed there just
+    // before submit and that region is redrawn constantly.
+    const end = cursorAbs - 2;
+    for (let y = start; y < end; y++) {
+      const line = buf.getLine(y);
+      if (!line || line.isWrapped) continue;
+      const text = logicalLine(buf, y);
+      if (!text.includes('clipboard-')) continue;
+      for (const m of text.matchAll(CLIP_IMG_RE)) {
+        const name = m[1];
+        if (decos.has(name)) continue;
+        const marker = term.registerMarker(y - cursorAbs);
+        if (!marker) continue;
+        const cellW = (term.element?.clientWidth || 800) / Math.max(1, term.cols);
+        const width = Math.min(term.cols - 2, Math.ceil(THUMB_PX / cellW));
+        const decoration = term.registerDecoration({ marker, anchor: 'right', x: 1, width, height: THUMB_ROWS, layer: 'top' });
+        if (!decoration) { marker.dispose(); continue; }
+        decos.set(name, { marker, decoration });
+        decoration.onRender(el => {
+          if (el.dataset.cdImg) return;
+          el.dataset.cdImg = name;
+          el.classList.add('cd-inline-img');
+          const img = document.createElement('img');
+          img.src = `/clipboard-images/${name}`;
+          img.alt = name;
+          img.title = 'Click to view';
+          img.onerror = () => drop(name);
+          img.addEventListener('mousedown', e => { e.preventDefault(); e.stopPropagation(); });
+          img.addEventListener('click', e => { e.stopPropagation(); openImageViewer(img.src, name); });
+          el.appendChild(img);
+        });
+      }
+    }
+  };
+  const schedule = () => { if (!timer) timer = setTimeout(scan, 250); };
+  term.onWriteParsed(schedule);
+  term.onResize(() => { for (const name of [...decos.keys()]) drop(name); schedule(); });
+  return () => { clearTimeout(timer); for (const name of [...decos.keys()]) drop(name); };
+}
+
 function windowsPtyOption() {
   const isWin = state.cfg?.hostPlatform
     ? state.cfg.hostPlatform === 'win32'
@@ -780,6 +848,7 @@ export function addTerminal(id, name, themeId, commandId, projectId, muted, last
     // Without this, xterm reflows lines itself on Windows while ConPTY also
     // redraws them, leaving stale/overlapping characters in agent TUIs.
     ...windowsPtyOption(),
+    allowProposedApi: true, // registerDecoration, for inline image thumbnails
   });
   const fit = new FitAddon.FitAddon();
   term.loadAddon(fit);
@@ -879,6 +948,7 @@ export function addTerminal(id, name, themeId, commandId, projectId, muted, last
   }, 0);
 
   term.open(el);
+  const disposeInlineImages = setupInlineImages(term);
   const onPaste = (e) => {
     const images = [...(e.clipboardData?.items || [])]
       .filter(item => item.kind === 'file' && item.type.startsWith('image/'))
@@ -992,7 +1062,7 @@ export function addTerminal(id, name, themeId, commandId, projectId, muted, last
     }
   }, 500);
   const cancelFitRaf = () => { if (fitRaf) { cancelAnimationFrame(fitRaf); fitRaf = 0; } };
-  state.terms.set(id, { attachments: [], attachTray: null, sendWhenReady: null, term, fit, el, ro, cancelFitRaf,refit: () => { if (fitted && el.offsetWidth) { fit.fit(); send({ type: 'resize', id, cols: term.cols, rows: term.rows }); } },onContextMenu, inputLength: 0, inputHasText: false, scrolledUp: false, themeId, commandId, presetId: presetId || null, projectId: projectId || null, muted: !!muted, working: false, workStartedAt: null, stopBounce, queue: (data, replay = false) => { if (!fitted) { pending.push({ data, replay }); return true; } return false; }, writeChunk, lastActivityAt: Date.now(), unread: false, lastPreviewText: lastPreview || '', searchText: '' });
+  state.terms.set(id, { disposeInlineImages, attachments: [], attachTray: null, sendWhenReady: null,term, fit, el, ro, cancelFitRaf,refit: () => { if (fitted && el.offsetWidth) { fit.fit(); send({ type: 'resize', id, cols: term.cols, rows: term.rows }); } },onContextMenu, inputLength: 0, inputHasText: false, scrolledUp: false, themeId, commandId, presetId: presetId || null, projectId: projectId || null, muted: !!muted, working: false, workStartedAt: null, stopBounce, queue: (data, replay = false) => { if (!fitted) { pending.push({ data, replay }); return true; } return false; }, writeChunk, lastActivityAt: Date.now(), unread: false, lastPreviewText: lastPreview || '', searchText: '' });
   if (working) setStatus(id, true);
   else renderSessionStatus(state.terms.get(id), statusEl, false); // idle sessions get the zᶻZ icon now, not a blank slot until their first transition
   refreshTerminalInputActions();
@@ -1009,6 +1079,7 @@ export function removeTerminal(id) {
   if (entry.stopBounce) entry.stopBounce();
   entry.cancelFitRaf?.();
   clearAttachments(entry);
+  entry.disposeInlineImages?.();
   entry.ro?.disconnect();
   entry.el.removeEventListener?.('contextmenu', entry.onContextMenu);
   entry.term.dispose();
