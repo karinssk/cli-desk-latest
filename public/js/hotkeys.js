@@ -143,6 +143,10 @@ export function attachToTerminal(term, presetId, isReplaying) {
     const terminalPasteShortcut = e.type === 'keydown'
       && ((e.ctrlKey && e.shiftKey && !e.metaKey && !e.altKey && e.code === 'KeyV')
         || (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && e.code === 'Insert'));
+    // Plain Ctrl+V: don't let xterm turn it into a ^V byte; returning false
+    // without preventDefault lets the browser fire the paste event (text and
+    // images are handled by the terminal's paste listener).
+    if (e.code === 'KeyV' && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) return false;
     if (terminalPasteShortcut && navigator.clipboard?.readText) {
       e.preventDefault();
       navigator.clipboard.readText()

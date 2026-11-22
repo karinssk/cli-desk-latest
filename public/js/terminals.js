@@ -105,6 +105,133 @@ function getTerminalFontFamily() {
   return family || DEFAULT_MONO_FONT;
 }
 
+// --- Pasted image attachments (preview tray, sent on Enter) ---
+
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const pendingImageSaves = new Map(); // reqId -> attachment
+let imageReqSeq = 0;
+
+const EYE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const TRASH_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>';
+
+export function openImageViewer(url, name) {
+  document.getElementById('cd-image-viewer')?.remove();
+  const ov = document.createElement('div');
+  ov.id = 'cd-image-viewer';
+  ov.innerHTML = `<img alt=""><div class="cd-iv-name"></div>`;
+  ov.querySelector('img').src = url;
+  ov.querySelector('.cd-iv-name').textContent = name || '';
+  const close = () => { ov.remove(); document.removeEventListener('keydown', onKey, true); };
+  const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
+  ov.addEventListener('click', close);
+  document.addEventListener('keydown', onKey, true);
+  document.body.appendChild(ov);
+}
+
+function renderAttachTray(entry) {
+  let tray = entry.attachTray;
+  if (!entry.attachments.length) { tray?.remove(); entry.attachTray = null; return; }
+  if (!tray) {
+    tray = document.createElement('div');
+    tray.className = 'cd-attach-tray';
+    // Keep focus in the terminal so typing/Enter still go to the agent.
+    tray.addEventListener('mousedown', e => e.preventDefault());
+    entry.el.appendChild(tray);
+    entry.attachTray = tray;
+  }
+  // Sit just above the agent's input box + footer (~7 rows) instead of covering it.
+  const cellH = entry.el.clientHeight / Math.max(1, entry.term.rows);
+  tray.style.bottom = `${Math.round(cellH * 7 + 8)}px`;
+  tray.replaceChildren(...entry.attachments.map(att => {
+    const card = document.createElement('div');
+    card.className = 'cd-attach-card' + (att.error ? ' is-error' : att.path ? '' : ' is-uploading');
+    card.innerHTML = `
+      <div class="cd-attach-tools">
+        <button type="button" class="cd-attach-view" title="View image">${EYE_SVG}</button>
+        <button type="button" class="cd-attach-remove" title="Remove image">${TRASH_SVG}</button>
+      </div>
+      <div class="cd-attach-thumb"><img alt=""></div>
+      <div class="cd-attach-name"></div>`;
+    card.querySelector('img').src = att.url;
+    card.querySelector('.cd-attach-name').textContent = att.error ? `Failed: ${att.error}` : att.name;
+    card.querySelector('.cd-attach-thumb').addEventListener('click', () => openImageViewer(att.url, att.name));
+    card.querySelector('.cd-attach-view').addEventListener('click', () => openImageViewer(att.url, att.name));
+    card.querySelector('.cd-attach-remove').addEventListener('click', () => removeAttachment(entry, att));
+    return card;
+  }));
+}
+
+function removeAttachment(entry, att) {
+  entry.attachments = entry.attachments.filter(a => a !== att);
+  if (att.reqId) pendingImageSaves.delete(att.reqId);
+  URL.revokeObjectURL(att.url);
+  renderAttachTray(entry);
+  entry.term.focus();
+}
+
+function clearAttachments(entry) {
+  for (const att of entry.attachments || []) { URL.revokeObjectURL(att.url); if (att.reqId) pendingImageSaves.delete(att.reqId); }
+  entry.attachments = [];
+  renderAttachTray(entry);
+}
+
+function addImageAttachment(id, file) {
+  const entry = state.terms.get(id);
+  if (!entry) return;
+  if (file.size > MAX_IMAGE_BYTES) return showToast('Image is larger than 10 MB.', { type: 'error' });
+  const ext = (file.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+  const att = {
+    url: URL.createObjectURL(file),
+    name: file.name && file.name !== 'image.png' ? file.name : `image-${entry.attachments.length + 1}.${ext}`,
+    path: null, error: null, reqId: `img${Date.now()}-${++imageReqSeq}`, termId: id,
+  };
+  entry.attachments.push(att);
+  pendingImageSaves.set(att.reqId, att);
+  renderAttachTray(entry);
+  const reader = new FileReader();
+  reader.onload = () => send({ type: 'clipboard.image', id, attach: true, reqId: att.reqId, mime: file.type, data: String(reader.result).split(',', 2)[1] });
+  reader.onerror = () => { att.error = 'could not read image'; renderAttachTray(entry); };
+  reader.readAsDataURL(file);
+}
+
+export function handleClipboardImageSaved(msg) {
+  const att = pendingImageSaves.get(msg.reqId);
+  if (!att) return;
+  pendingImageSaves.delete(msg.reqId);
+  att.reqId = null;
+  if (msg.error) att.error = msg.error; else att.path = msg.path;
+  const entry = state.terms.get(att.termId);
+  if (!entry) return;
+  renderAttachTray(entry);
+  if (entry.sendWhenReady && !entry.attachments.some(a => !a.path && !a.error)) entry.sendWhenReady();
+}
+
+// Called for every keystroke chunk. On Enter with images attached, type the
+// image paths (the agent picks them up as image attachments), then submit.
+function sendInputWithAttachments(id, data) {
+  const entry = state.terms.get(id);
+  if (data !== '\r' || !entry?.attachments?.length) { send({ type: 'input', id, data }); return; }
+  const flush = () => {
+    entry.sendWhenReady = null;
+    const paths = entry.attachments.filter(a => a.path).map(a => /\s/.test(a.path) ? `"${a.path}"` : a.path);
+    clearAttachments(entry);
+    if (!paths.length) { send({ type: 'input', id, data: '\r' }); return; }
+    send({ type: 'input', id, data: ' ' + paths.join(' ') + ' ' });
+    // Give the agent a moment to turn the paths into image chips before submit.
+    setTimeout(() => send({ type: 'input', id, data: '\r' }), 350);
+  };
+  if (entry.attachments.some(a => !a.path && !a.error)) { entry.sendWhenReady = flush; return; }
+  flush();
+}
+
+function windowsPtyOption() {
+  const isWin = state.cfg?.hostPlatform
+    ? state.cfg.hostPlatform === 'win32'
+    : /Windows/i.test(navigator.userAgent);
+  if (!isWin) return {};
+  return { windowsPty: { backend: 'conpty', buildNumber: state.cfg?.hostOsBuild || 19045 } };
+}
+
 function ensureTerminalInputActionsEl() {
   if (terminalInputActionsEl?.isConnected) return terminalInputActionsEl;
   const host = document.getElementById('terminals');
@@ -650,13 +777,24 @@ export function addTerminal(id, name, themeId, commandId, projectId, muted, last
     cursorBlink: true,
     scrollback: 10000,
     smoothScrollDuration: 180,
+    // Without this, xterm reflows lines itself on Windows while ConPTY also
+    // redraws them, leaving stale/overlapping characters in agent TUIs.
+    ...windowsPtyOption(),
   });
   const fit = new FitAddon.FitAddon();
   term.loadAddon(fit);
+  // Cell width is measured at open(); if the web font arrives later, glyphs
+  // overlap. Re-apply the font once fonts are loaded so xterm re-measures.
+  document.fonts?.ready?.then(() => {
+    if (!state.terms.has(id)) return;
+    term.options.fontFamily = 'monospace';
+    term.options.fontFamily = getTerminalFontFamily();
+    state.terms.get(id)?.refit?.();
+  });
   addLinkProvider(term);
   term.onData(data => {
     trackTerminalInputData(id, data);
-    send({ type: 'input', id, data });
+    sendInputWithAttachments(id, data);
   });
 
   // [TRANSCRIPT-CAPTURE] initial settled capture, plus one delayed idle save;
@@ -742,15 +880,13 @@ export function addTerminal(id, name, themeId, commandId, projectId, muted, last
 
   term.open(el);
   const onPaste = (e) => {
-    const image = [...(e.clipboardData?.items || [])].find(item => item.type.startsWith('image/'))?.getAsFile();
-    if (image) {
+    const images = [...(e.clipboardData?.items || [])]
+      .filter(item => item.kind === 'file' && item.type.startsWith('image/'))
+      .map(item => item.getAsFile()).filter(Boolean);
+    if (images.length) {
       e.preventDefault();
       e.stopImmediatePropagation();
-      if (image.size > 10 * 1024 * 1024) return showToast('Clipboard image is larger than 10 MB.', { type: 'error' });
-      const reader = new FileReader();
-      reader.onload = () => send({ type: 'clipboard.image', id, mime: image.type, data: String(reader.result).split(',', 2)[1] });
-      reader.onerror = () => showToast('Could not read clipboard image.', { type: 'error' });
-      reader.readAsDataURL(image);
+      images.forEach(file => addImageAttachment(id, file));
       return;
     }
     const text = e.clipboardData?.getData('text/plain') || '';
@@ -767,6 +903,27 @@ export function addTerminal(id, name, themeId, commandId, projectId, muted, last
   };
   // Capture on the terminal wrapper so this works regardless of which hidden
   // xterm input element receives the browser clipboard event.
+  // Fallback: if Ctrl+V doesn't produce a paste event (focus quirks), read the
+  // clipboard directly so images still attach.
+  let pasteSeen = 0;
+  el.addEventListener('paste', () => { pasteSeen = Date.now(); }, true);
+  el.addEventListener('keydown', (e) => {
+    if (!(e.code === 'KeyV' && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey)) return;
+    const pressedAt = Date.now();
+    setTimeout(async () => {
+      if (pasteSeen >= pressedAt || !navigator.clipboard?.read) return;
+      try {
+        for (const item of await navigator.clipboard.read()) {
+          const type = item.types.find(t => t.startsWith('image/'));
+          if (type) { addImageAttachment(id, new File([await item.getType(type)], '', { type })); continue; }
+          if (item.types.includes('text/plain')) {
+            const text = await (await item.getType('text/plain')).text();
+            if (text) pasteTextIntoTerminal(term, text);
+          }
+        }
+      } catch {}
+    }, 200);
+  }, true);
   el.addEventListener('paste', onPaste, true);
   el.addEventListener('copy', onCopy, true);
   const jumpLatestBtn = createJumpLatestButton(term);
@@ -835,7 +992,7 @@ export function addTerminal(id, name, themeId, commandId, projectId, muted, last
     }
   }, 500);
   const cancelFitRaf = () => { if (fitRaf) { cancelAnimationFrame(fitRaf); fitRaf = 0; } };
-  state.terms.set(id, { term, fit, el, ro, cancelFitRaf, onContextMenu, inputLength: 0, inputHasText: false, scrolledUp: false, themeId, commandId, presetId: presetId || null, projectId: projectId || null, muted: !!muted, working: false, workStartedAt: null, stopBounce, queue: (data, replay = false) => { if (!fitted) { pending.push({ data, replay }); return true; } return false; }, writeChunk, lastActivityAt: Date.now(), unread: false, lastPreviewText: lastPreview || '', searchText: '' });
+  state.terms.set(id, { attachments: [], attachTray: null, sendWhenReady: null, term, fit, el, ro, cancelFitRaf,refit: () => { if (fitted && el.offsetWidth) { fit.fit(); send({ type: 'resize', id, cols: term.cols, rows: term.rows }); } },onContextMenu, inputLength: 0, inputHasText: false, scrolledUp: false, themeId, commandId, presetId: presetId || null, projectId: projectId || null, muted: !!muted, working: false, workStartedAt: null, stopBounce, queue: (data, replay = false) => { if (!fitted) { pending.push({ data, replay }); return true; } return false; }, writeChunk, lastActivityAt: Date.now(), unread: false, lastPreviewText: lastPreview || '', searchText: '' });
   if (working) setStatus(id, true);
   else renderSessionStatus(state.terms.get(id), statusEl, false); // idle sessions get the zᶻZ icon now, not a blank slot until their first transition
   refreshTerminalInputActions();
@@ -851,6 +1008,7 @@ export function removeTerminal(id) {
   if (!entry) return;
   if (entry.stopBounce) entry.stopBounce();
   entry.cancelFitRaf?.();
+  clearAttachments(entry);
   entry.ro?.disconnect();
   entry.el.removeEventListener?.('contextmenu', entry.onContextMenu);
   entry.term.dispose();

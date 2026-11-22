@@ -1,3 +1,15 @@
+// If CliDeck was started from inside a Claude Code session, that session's
+// host variables (CLAUDECODE, CLAUDE_CODE_SESSION_ID, ...) leak into every
+// agent we spawn: `claude --resume` then refuses to start or runs as a
+// "child" with transcripts off. Drop them, but keep user config vars.
+if (process.env.CLAUDECODE) {
+  const keep = /^CLAUDE_CODE_(USE_|MAX_|GIT_BASH|OAUTH|API_KEY|SKIP_)/;
+  for (const k of Object.keys(process.env)) {
+    if (k === 'CLAUDECODE' || k === 'CLAUDE_PID' || /^CLAUDE_(AGENT_SDK|PREVIEW)_/.test(k)
+      || (k.startsWith('CLAUDE_CODE_') && !keep.test(k))) delete process.env[k];
+  }
+}
+
 const http = require('http');
 const { readFileSync, existsSync } = require('fs');
 const { join, extname, resolve } = require('path');

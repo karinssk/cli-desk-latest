@@ -332,7 +332,13 @@ function detectTelemetryConfig(c) {
 const appVersion = require('./package.json').version;
 
 function configForClient() {
-  return { ...cfg, commands: filterClientCommands(cfg.commands), pluginsDir: plugins.PLUGINS_DIR, version: appVersion };
+  return { ...cfg, commands: filterClientCommands(cfg.commands), pluginsDir: plugins.PLUGINS_DIR, version: appVersion, hostPlatform: process.platform, hostOsBuild: hostOsBuild() };
+}
+
+// Windows build number, so xterm.js can match ConPTY's reflow/redraw behaviour.
+function hostOsBuild() {
+  if (process.platform !== 'win32') return 0;
+  return parseInt(String(os.release()).split('.')[2], 10) || 0;
 }
 
 function remoteCliEnv() {
@@ -421,10 +427,13 @@ function onConnection(ws) {
         try {
           if (!sessions.getSessions().has(msg.id)) throw new Error('Session is no longer available');
           const path = saveClipboardImage(msg.mime, msg.data);
+          // attach: the client shows a preview and types the path on Enter.
+          if (msg.attach) { ws.send(JSON.stringify({ type: 'clipboard.image.saved', reqId: msg.reqId, path })); break; }
           sessions.input({ id: msg.id, data: path });
           ws.send(JSON.stringify({ type: 'clipboard.image.result', path }));
         } catch (err) {
-          ws.send(JSON.stringify({ type: 'error', message: err.message }));
+          if (msg.attach) ws.send(JSON.stringify({ type: 'clipboard.image.saved', reqId: msg.reqId, error: err.message }));
+          else ws.send(JSON.stringify({ type: 'error', message: err.message }));
         }
         break;
       }

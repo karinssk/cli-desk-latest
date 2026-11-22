@@ -1,7 +1,7 @@
 import { state, send, flushQueuedSends } from './state.js';
 import { setSessionMonitor, setSessionDetails, renderSessionMonitor, initializeSessionMonitor, assignmentResult, refreshRoleDefaults, renderContextUsage, renderPlanUsage, teamCreated } from './monitor-sidebar.js';
 import { esc, binName, resolveIconPath, randomUUID } from './utils.js';
-import { addTerminal, removeTerminal, select, startRename, startProjectRename, setSessionTheme, openMenu, closeMenu, setStatus, updateMuteIndicator, updatePreview, markUnread, applyFilter, setTab, renderResumable, regroupSessions, toggleProjectCollapse, setSessionProject, estimateSize, restartComplete, positionMenu, addPill, updatePill, removePill, appendPillLog, setPillLogs, closePillLog, addTerminalInputAction, removeTerminalInputActionsForPlugin, trackTerminalInputData, copySessionName } from './terminals.js';
+import { addTerminal, removeTerminal, select, startRename, startProjectRename, setSessionTheme, openMenu, closeMenu, setStatus, updateMuteIndicator, updatePreview, markUnread, applyFilter, setTab, renderResumable, regroupSessions, toggleProjectCollapse, setSessionProject, estimateSize, restartComplete, positionMenu, addPill, updatePill, removePill, appendPillLog, setPillLogs, closePillLog, addTerminalInputAction, removeTerminalInputActionsForPlugin, trackTerminalInputData, copySessionName , handleClipboardImageSaved } from './terminals.js';
 import { renderSettings, updateVersionFooter } from './settings.js';
 import { openCreator, closeCreator, refreshCreator } from './creator.js';
 import { handleDirsResponse, handleMkdirResponse, openFolderPicker } from './folder-picker.js';
@@ -101,6 +101,9 @@ function connect() {
       case 'error':
         assignmentResult(msg, true);
         showToast(msg.message || 'CliDeck action failed.', { type: 'error', title: 'CliDeck Error', duration: 5000 });
+        break;
+      case 'clipboard.image.saved':
+        handleClipboardImageSaved(msg);
         break;
       case 'clipboard.image.result':
         showToast(msg.path, { title: 'Image path pasted', duration: 3000 });
