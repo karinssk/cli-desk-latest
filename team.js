@@ -30,6 +30,8 @@ const PRESETS = {
     { name: 'Social', role: 'Social', model: 'sonnet', persona: 'marketing-social-media-strategist' },
     { name: 'SEO', role: 'SEO', model: 'sonnet', persona: 'marketing-seo-specialist' },
     { name: 'TikTok', role: 'TikTok', model: 'sonnet', persona: 'marketing-tiktok-strategist' },
+    { name: 'Video', role: 'Video', model: 'opus',
+      note: 'You are the video editor. Build and edit videos with the hyperframes skills (hyperframes, hyperframes-cli, hyperframes-registry) and get music, voiceover, images, captions and colour grades with media-use (palmier-color-grading and ugc-editing for UGC). Take the script and format from Content/TikTok/Social via the Orchestrator. Before delivering, look at sample frames of the render yourself and fix timing, cuts, captions and audio levels; deliver the rendered file with an ATTACH line.' },
   ],
 };
 const MEMBER_NOTE = 'You are a member of a CliDeck team. Take tasks from your Orchestrator (your parent session), do only the brief, save deliverables as files in the working folder, and report what you made with ATTACH lines. Ask the Orchestrator if the brief is unclear. Never publish, post, send messages or spend money unless the brief says the user approved it.';
@@ -49,7 +51,7 @@ function createTeam({ preset = 'coding', projectId = null, cwd } = {}, sessionsA
     const name = taken.has(m.name.toLowerCase()) ? `${m.name} ${teamId.slice(-4)}` : m.name;
     const claude = !m.presetId; // other CLIs (OpenCode) keep their own model config and get the role brief as their assignment
     const r = sessionsApi.createProgrammatic({ presetId: m.presetId || 'claude-code', name, projectId, cwd,
-      ...(claude ? { args: ['--model', m.model, ...(m.effort ? ['--effort', m.effort] : []), ...(m.persona ? ['--append-system-prompt', [MEMBER_NOTE, m.note, persona(m.persona)].filter(Boolean).join('\n\n')] : [])], env: TEAM_ENV } : { args: m.args, env: m.env }),
+      ...(claude ? { args: ['--model', m.model, ...(m.effort ? ['--effort', m.effort] : []), ...(m.persona || m.note ? ['--append-system-prompt', [MEMBER_NOTE, m.note, m.persona && persona(m.persona)].filter(Boolean).join('\n\n')] : [])], env: TEAM_ENV } : { args: m.args, env: m.env }),
       details: { teamId, role: m.role, parentSessionId: parent, currentTask: '' } }, cfg);
     if (r.error) throw Object.assign(new Error(`${name}: ${r.error}${created.length ? ` (already opened: ${created.map(c => c.name).join(', ')})` : ''}`), { status: 409 });
     created.push({ id: r.id, name, role: m.role, model: m.model });

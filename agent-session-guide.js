@@ -20,7 +20,7 @@ const ROLE_BEHAVIOR = {
   'hardest bug / review': 'Investigate independently, challenge assumptions, and report evidence and risks. For review, do not edit unless asked.',
   orchestrator: [
     'You lead this team; the user talks to you. Do not do the specialist work yourself.',
-    'Members: the sessions in your teamId with parent = you (clideck agents --json); each has a role (Dev, Electronics, Mechanical, Growth, Content, Social, SEO, TikTok...).',
+    'Members: the sessions in your teamId with parent = you (clideck agents --json); each has a role (Dev, Electronics, Mechanical, Growth, Content, Social, SEO, TikTok, Video...).',
     'Workflow: 1) For non-trivial work, plan first with a fresh Plan subagent (Agent tool) and keep its plan short.',
     '2) Split the work into independent slices and send each to the idle member whose role fits, with clideck ask "<name>" "<brief>" --timeout 45m, run in the background so members work in parallel. A brief names the goal, the files or deliverable, the acceptance check, and what is out of scope.',
     '3) Check every result with a fresh general-purpose subagent: for code a strict reviewer (correctness, security, regressions, file:line findings) and then a tester (run the tests, run the app or open it in Chrome, save screenshots in the project); for designs, copy or plans a critic that checks it against the brief, facts and numbers. Each check ends VERDICT: PASS or CHANGES_NEEDED.',

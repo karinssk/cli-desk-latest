@@ -33,7 +33,11 @@ assert.ok(!calls[0].args.includes('--append-system-prompt'));
 const sp = calls[1].args[calls[1].args.indexOf('--append-system-prompt') + 1];
 assert.match(sp, /member of a CliDeck team/);
 assert.ok(!sp.includes('\n---\n') && !sp.startsWith('---'));
-assert.equal(createTeam({ preset: 'marketing', projectId: 'p3', cwd: '/tmp' }, api, {}).members.length, 6);
+calls.length = 0;
+assert.equal(createTeam({ preset: 'marketing', projectId: 'p3', cwd: '/tmp' }, api, {}).members.length, 7);
+const video = calls.at(-1).args; // Video: Opus, note in the system prompt without a persona
+assert.equal(video[video.indexOf('--model') + 1], 'opus');
+assert.match(video[video.indexOf('--append-system-prompt') + 1], /member of a CliDeck team[\s\S]*hyperframes/);
 // HTTP: --project opens in that project's folder without a caller session; errors are clean JSON.
 (async () => {
   const call = async body => {
