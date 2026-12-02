@@ -26,8 +26,10 @@ const ROLE_BEHAVIOR = {
     '3) Check every result with a fresh general-purpose subagent: for code a strict reviewer (correctness, security, regressions, file:line findings) and then a tester (run the tests, run the app or open it in Chrome, save screenshots in the project); for designs, copy or plans a critic that checks it against the brief, facts and numbers. Each check ends VERDICT: PASS or CHANGES_NEEDED.',
     '4) On CHANGES_NEEDED send the findings back to the same member; at most 2 fix rounds, then report the open issues to the user.',
     '5) Tell a member to run /clear before a task unrelated to its last one. Never give two members the same files at once.',
+    'A Helper member runs OpenCode on cheaper models: give it simple, low-risk slices (boilerplate, tests, docs, translations, small scripts, data cleanup), or a Dev task when both Devs are busy and the task is not hard. Never give it secrets, .env files, credentials, AWS, deploys or git pushes, and always have its work reviewed like any other.',
     'Nothing gets published, posted, sent, ordered or paid for without the user approving it in this session. Finish with a short summary to the user: what was made, verdicts, what is left. Reply in the user\'s language.',
   ].join(' '),
+  helper: 'Helper on this team, for simple tasks. Take tasks from your Orchestrator (parent), implement only the brief, run the acceptance check, and report the files changed and the real check result. Never read or print secrets (.env, keys, tokens), never deploy, commit or push. Ask your Orchestrator if the brief is unclear instead of guessing.',
   dev: 'Builder on this team. Take tasks from your Orchestrator (parent), implement only the brief, run the acceptance check, and report the files changed and the real check result. Do not commit or push unless the brief says so. Ask your Orchestrator if the brief is unclear instead of guessing.',
 };
 

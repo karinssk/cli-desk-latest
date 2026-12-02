@@ -8,11 +8,16 @@ const calls = [];
 const api = { getSessions: () => sessions, createProgrammatic: o => { calls.push(o); const id = `id${calls.length}`; sessions.set(id, { name: o.name, projectId: o.projectId }); return { id }; } };
 
 const r = createTeam({ preset: 'coding', projectId: 'p1', cwd: '/tmp' }, api, {});
-assert.equal(r.members.length, 3);
-assert.ok(calls.every(c => c.details.teamId === r.teamId && c.cwd === '/tmp' && c.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW === '200000'));
+assert.equal(r.members.length, 4);
+const claudeCalls = calls.filter(c => c.presetId === 'claude-code');
+assert.ok(calls.every(c => c.details.teamId === r.teamId && c.cwd === '/tmp'));
+assert.ok(claudeCalls.every(c => c.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW === '200000'));
+// Helper: an OpenCode session with no Claude flags, briefed as a helper
+assert.deepEqual([calls[3].presetId, calls[3].args, calls[3].details.role], ['opencode', undefined, 'Helper']);
+assert.match(assignmentText('id4', { details: calls[3].details }), /Role guidance: Helper on this team/);
 assert.equal(calls[0].details.parentSessionId, null);
 assert.ok(calls.slice(1).every(c => c.details.parentSessionId === 'id1'));
-assert.deepEqual(calls.map(c => c.args[1]), ['opus', 'sonnet', 'sonnet']);
+assert.deepEqual(claudeCalls.map(c => c.args[1]), ['opus', 'sonnet', 'sonnet']);
 assert.equal(r.members[1].name, `Dev ${r.teamId.slice(-4)}`); // "Dev" already taken in p1
 assert.equal(r.members[2].name, 'Dev 2');
 assert.throws(() => createTeam({ preset: 'nope' }, api, {}), /Unknown team preset/);
