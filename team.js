@@ -13,7 +13,9 @@ const PRESETS = {
     { name: 'Orchestrator', role: 'Orchestrator', model: 'opus' },
     { name: 'Dev', role: 'Dev', model: 'sonnet' },
     { name: 'Dev 2', role: 'Dev', model: 'sonnet' },
-    { name: 'Helper', role: 'Helper', presetId: 'opencode', model: 'opencode' }, // cheaper models: easy tasks, overflow
+    // Cheaper models for easy tasks and overflow. --standalone: its own server, so team-opencode.json (model, no AWS MCP)
+    // applies to this session only; --auto: no permission prompts blocking clideck ask.
+    { name: 'Helper', role: 'Helper', presetId: 'opencode', model: 'kimi-k3.1-pro', args: ['--standalone', '--auto'], env: { OPENCODE_CONFIG: join(__dirname, 'team-opencode.json') } },
   ],
   hardware: [
     { name: 'Orchestrator', role: 'Orchestrator', model: 'opus' },
@@ -47,7 +49,7 @@ function createTeam({ preset = 'coding', projectId = null, cwd } = {}, sessionsA
     const name = taken.has(m.name.toLowerCase()) ? `${m.name} ${teamId.slice(-4)}` : m.name;
     const claude = !m.presetId; // other CLIs (OpenCode) keep their own model config and get the role brief as their assignment
     const r = sessionsApi.createProgrammatic({ presetId: m.presetId || 'claude-code', name, projectId, cwd,
-      ...(claude && { args: ['--model', m.model, ...(m.effort ? ['--effort', m.effort] : []), ...(m.persona ? ['--append-system-prompt', [MEMBER_NOTE, m.note, persona(m.persona)].filter(Boolean).join('\n\n')] : [])], env: TEAM_ENV }),
+      ...(claude ? { args: ['--model', m.model, ...(m.effort ? ['--effort', m.effort] : []), ...(m.persona ? ['--append-system-prompt', [MEMBER_NOTE, m.note, persona(m.persona)].filter(Boolean).join('\n\n')] : [])], env: TEAM_ENV } : { args: m.args, env: m.env }),
       details: { teamId, role: m.role, parentSessionId: parent, currentTask: '' } }, cfg);
     if (r.error) throw Object.assign(new Error(`${name}: ${r.error}${created.length ? ` (already opened: ${created.map(c => c.name).join(', ')})` : ''}`), { status: 409 });
     created.push({ id: r.id, name, role: m.role, model: m.model });

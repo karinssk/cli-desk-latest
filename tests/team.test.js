@@ -13,7 +13,9 @@ const claudeCalls = calls.filter(c => c.presetId === 'claude-code');
 assert.ok(calls.every(c => c.details.teamId === r.teamId && c.cwd === '/tmp'));
 assert.ok(claudeCalls.every(c => c.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW === '200000'));
 // Helper: an OpenCode session with no Claude flags, briefed as a helper
-assert.deepEqual([calls[3].presetId, calls[3].args, calls[3].details.role], ['opencode', undefined, 'Helper']);
+assert.deepEqual([calls[3].presetId, calls[3].args, calls[3].details.role], ['opencode', ['--standalone', '--auto'], 'Helper']);
+assert.match(calls[3].env.OPENCODE_CONFIG, /team-opencode\.json$/);
+assert.equal(JSON.parse(require('fs').readFileSync(calls[3].env.OPENCODE_CONFIG, 'utf8')).mcp['aws-mcp'].enabled, false);
 assert.match(assignmentText('id4', { details: calls[3].details }), /Role guidance: Helper on this team/);
 assert.equal(calls[0].details.parentSessionId, null);
 assert.ok(calls.slice(1).every(c => c.details.parentSessionId === 'id1'));
