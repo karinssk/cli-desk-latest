@@ -38,6 +38,14 @@ assert.equal(createTeam({ preset: 'marketing', projectId: 'p3', cwd: '/tmp' }, a
 const video = calls.at(-1).args; // Video: Opus, note in the system prompt without a persona
 assert.equal(video[video.indexOf('--model') + 1], 'opus');
 assert.match(video[video.indexOf('--append-system-prompt') + 1], /member of a CliDeck team[\s\S]*hyperframes/);
+// OpenCode team: Opus Orchestrator, every member OpenCode on its own model; check roles briefed.
+calls.length = 0;
+const oc = createTeam({ preset: 'opencode', projectId: 'p4', cwd: '/tmp' }, api, {});
+assert.deepEqual(oc.members.map(m => m.name), ['Orchestrator', 'Builder', 'Reviewer', 'Tester', 'Vision']);
+assert.deepEqual([calls[0].presetId, calls[0].args[1]], ['claude-code', 'opus']);
+assert.ok(calls.slice(1).every(c => c.presetId === 'opencode' && c.args.includes('--auto') && /team-opencode\.json$/.test(c.env.OPENCODE_CONFIG)));
+assert.deepEqual(calls.slice(1).map(c => c.args[c.args.indexOf('-m') + 1]), ['opencode-go/kimi-k3.1-pro', 'opencode-go/gpt-6-luna', 'opencode-go/glm-5.3-flash', 'opencode-go/gemini-4-argon']);
+for (const [i, re] of [[2, /Role guidance: Reviewer/], [3, /Role guidance: Tester/], [4, /Role guidance: Vision checker/]]) assert.match(assignmentText(`id${i}`, { details: calls[i].details }), re);
 // HTTP: --project opens in that project's folder without a caller session; errors are clean JSON.
 (async () => {
   const call = async body => {

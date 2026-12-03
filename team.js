@@ -33,7 +33,19 @@ const PRESETS = {
     { name: 'Video', role: 'Video', model: 'opus',
       note: 'You are the video editor. Build and edit videos with the hyperframes skills (hyperframes, hyperframes-cli, hyperframes-registry) and get music, voiceover, images, captions and colour grades with media-use (palmier-color-grading and ugc-editing for UGC). Take the script and format from Content/TikTok/Social via the Orchestrator. Illustrate what the script talks about (a line about a door gets door images or clips): get each asset with media-use resolve first; if it has nothing good, search with Chrome (claude-in-chrome; the user allowed searching and downloading) on free-license sites such as Pexels, Unsplash, Pixabay and Wikimedia Commons, download into assets/, and log the source URL and licence of every file in assets/CREDITS.md. Never use watermarked, stock-preview or unlicensed images from general web search. Before delivering, look at sample frames of the render yourself and fix timing, cuts, captions and audio levels; deliver the rendered file with an ATTACH line.' },
   ],
+  // Claude Opus leads; every member is OpenCode on its own model (-m), so only the Orchestrator uses Claude quota.
+  // The Reviewer is a different model family from the Builder so it does not share the Builder's blind spots.
+  opencode: [
+    { name: 'Orchestrator', role: 'Orchestrator', model: 'opus' },
+    opencodeMember('Builder', 'Dev', 'kimi-k3.1-pro'),
+    opencodeMember('Reviewer', 'Reviewer', 'gpt-6-luna'),
+    opencodeMember('Tester', 'Tester', 'glm-5.3-flash'),
+    opencodeMember('Vision', 'Vision', 'gemini-4-argon'),
+  ],
 };
+function opencodeMember(name, role, model) {
+  return { name, role, presetId: 'opencode', model, args: ['--standalone', '--auto', '-m', `opencode-go/${model}`], env: { OPENCODE_CONFIG: join(__dirname, 'team-opencode.json') } };
+}
 const MEMBER_NOTE = 'You are a member of a CliDeck team. Take tasks from your Orchestrator (your parent session), do only the brief, save deliverables as files in the working folder, and report what you made with ATTACH lines. Ask the Orchestrator if the brief is unclear. Never publish, post, send messages or spend money unless the brief says the user approved it.';
 const persona = name => fs.readFileSync(join(__dirname, 'team-personas', `${name}.md`), 'utf8').replace(/\r\n/g, '\n').replace(/^---\n[\s\S]*?\n---\n/, '').trim();
 
