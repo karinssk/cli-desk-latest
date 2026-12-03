@@ -188,7 +188,8 @@ export function renderSessionMonitor() {
     ? peer.details?.teamId === details.teamId
     : peerId === id || (entry?.projectId && peer.projectId === entry.projectId && !peer.details?.teamId));
   document.getElementById('monitor-team-heading').textContent = details.teamId ? 'Team sessions' : 'Project sessions · no team assigned';
-  document.getElementById('monitor-team-create').hidden = !!details.teamId || !/claude/.test(entry?.presetId || '');
+  // Any session can open a new team; it opens in that session's project folder.
+  document.getElementById('monitor-team-create').hidden = !entry;
   const counts = new Map();
   for (const [, peer] of peers) counts.set(sessionStatus(peer), (counts.get(sessionStatus(peer)) || 0) + 1);
   document.getElementById('monitor-team-summary').textContent = [...counts].map(([status, count]) => `${count} ${status.toLowerCase()}`).join(' · ');
