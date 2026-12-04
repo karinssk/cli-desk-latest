@@ -24,6 +24,7 @@ const PRESETS = {
     { name: 'Orchestrator', role: 'Orchestrator', model: 'sonnet' },
     { name: 'Dev', role: 'Helper', ...openCode('deepseek-v4.1-flash', 'team-opencode.json') },
     { name: 'Dev 2', role: 'Helper', ...openCode('glm-5.3-flash', 'team-opencode-glm.json') },
+    { name: 'Dev 3', role: 'Dev', model: 'haiku' }, // fallback only: uses the Claude quota
   ],
   hardware: [
     { name: 'Orchestrator', role: 'Orchestrator', model: 'opus' },
