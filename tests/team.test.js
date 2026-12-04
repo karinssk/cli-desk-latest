@@ -38,6 +38,10 @@ assert.equal(createTeam({ preset: 'marketing', projectId: 'p3', cwd: '/tmp' }, a
 const video = calls.at(-1).args; // Video: Opus, note in the system prompt without a persona
 assert.equal(video[video.indexOf('--model') + 1], 'opus');
 assert.match(video[video.indexOf('--append-system-prompt') + 1], /member of a CliDeck team[\s\S]*hyperframes/);
+calls.length = 0; // lowcost: Sonnet lead, two OpenCode builders on different cheap models
+const lc = createTeam({ preset: 'lowcost', projectId: 'p4', cwd: '/tmp' }, api, {});
+assert.deepEqual(lc.members.map(m => `${m.name}/${m.model}`), ['Orchestrator/sonnet', 'Dev/deepseek-v4.1-flash', 'Dev 2/glm-5.3-flash']);
+assert.deepEqual(calls.slice(1).map(c => JSON.parse(require('fs').readFileSync(c.env.OPENCODE_CONFIG, 'utf8')).model), ['opencode-go/deepseek-v4.1-flash', 'opencode-go/glm-5.3-flash']);
 // HTTP: --project opens in that project's folder without a caller session; errors are clean JSON.
 (async () => {
   const call = async body => {

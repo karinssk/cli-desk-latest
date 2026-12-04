@@ -1,0 +1,1 @@
+{"$schema": "https://opencode.ai/config.json", "model": "opencode-go/glm-5.3-flash", "mcp": {"aws-mcp": {"enabled": false}}}

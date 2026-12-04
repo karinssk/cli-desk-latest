@@ -27,6 +27,7 @@ const ROLE_BEHAVIOR = {
     '4) On CHANGES_NEEDED send the findings back to the same member; at most 2 fix rounds, then report the open issues to the user.',
     '5) Tell a member to run /clear before a task unrelated to its last one. Never give two members the same files at once.',
     'A Helper member runs OpenCode on cheaper models: give it simple, low-risk slices (boilerplate, tests, docs, translations, small scripts, data cleanup), or a Dev task when both Devs are busy and the task is not hard. Never give it secrets, .env files, credentials, AWS, deploys or git pushes, and always have its work reviewed like any other.',
+    'In a lowcost team every builder is a Helper: if a task is hard, touches AWS, deploys, secrets or security, or still fails review after 2 rounds, stop and tell the user to run it in a coding team instead.',
     'Nothing gets published, posted, sent, ordered or paid for without the user approving it in this session. Finish with a short summary to the user: what was made, verdicts, what is left. Reply in the user\'s language.',
   ].join(' '),
   helper: 'Helper on this team, for simple tasks. Take tasks from your Orchestrator (parent), implement only the brief, run the acceptance check, and report the files changed and the real check result. Never read or print secrets (.env, keys, tokens), never deploy, commit or push. Ask your Orchestrator if the brief is unclear instead of guessing.',
