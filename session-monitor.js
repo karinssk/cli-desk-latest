@@ -140,10 +140,12 @@ function codex(session, id, broadcast) {
       const usedPercent = payload?.rate_limits?.primary?.used_percent;
       if (typeof usedPercent === 'number' && Number.isFinite(usedPercent) && usedPercent >= 0 && usedPercent <= 100)
         patch.quota = `${usedPercent}% used`;
+      if (payload?.rate_limits) require('./agent-usage').noteCodex(payload.rate_limits); // panel's Plan usage for Codex
       publish(session, id, broadcast, patch);
     } else if (line.includes('"type":"turn_context"')) {
       const prefix = line.slice(0, 4096);
-      const model = label(prefix.match(/"model":"([^"]+)"/)?.[1]);
+      const found = label(prefix.match(/"model":"([^"]+)"/)?.[1]);
+      const model = found === 'codex-auto-review' ? null : found; // --approve-for-me's approval reviewer, not the working model
       const reasoning = label(prefix.match(/"effort":"([^"]+)"/)?.[1]);
       publish(session, id, broadcast, {
         ...(model && model !== session.monitor?.model && { contextTokens: null, contextWindow: null, reasoning: null, quota: null }),

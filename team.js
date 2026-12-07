@@ -3,6 +3,7 @@
 // Orchestrator's Claude Code subagents, which start fresh and return only a summary (cheaper).
 const crypto = require('crypto');
 const { sendJson, isLoopback } = require('./http-util');
+const { detailsOf } = require('./session-details');
 
 const fs = require('fs');
 const { join } = require('path');
@@ -41,16 +42,47 @@ const PRESETS = {
     opencodeMember('Reviewer', 'Reviewer', 'gpt-6-luna'),
     opencodeMember('Tester', 'Tester', 'glm-5.3-flash'),
     opencodeMember('Vision', 'Vision', 'gemini-4-argon'),
+    // Backup on the ChatGPT plan's quota: takes over an OpenCode member's slice while OpenCode Go is at its usage limit.
+    // --approve-for-me: approvals go to Codex's auto-review in the workspace-write sandbox, so clideck ask is not blocked.
+    { name: 'Codex', role: 'Backup', presetId: 'codex', model: 'gpt-6-luna', args: ['-m', 'gpt-6-luna', '-c', 'model_reasoning_effort=high', '--approve-for-me'] },
   ],
 };
 function opencodeMember(name, role, model) {
   return { name, role, presetId: 'opencode', model, args: ['--standalone', '--auto', '-m', `opencode-go/${model}`], env: { OPENCODE_CONFIG: join(__dirname, 'team-opencode.json') } };
 }
-const MEMBER_NOTE = 'You are a member of a CliDeck team. Take tasks from your Orchestrator (your parent session), do only the brief, save deliverables as files in the working folder, and report what you made with ATTACH lines. Ask the Orchestrator if the brief is unclear. Never publish, post, send messages or spend money unless the brief says the user approved it.';
+// Older OpenCode builds (1.x) have no --standalone and print help and exit when given it, so a member never
+// starts. Drop the flag when the installed OpenCode does not list it; rechecked every 10 minutes after upgrades.
+let standaloneCheck = { at: 0, ok: true };
+function opencodeHasStandalone() {
+  if (Date.now() - standaloneCheck.at < 600000) return standaloneCheck.ok;
+  const r = require('child_process').spawnSync('opencode --help', { shell: true, encoding: 'utf8', timeout: 15000, windowsHide: true });
+  const help = `${r.stdout || ''}${r.stderr || ''}`;
+  standaloneCheck = { at: Date.now(), ok: !/--model/.test(help) || /--standalone/.test(help) }; // unreadable help: keep the flag
+  return standaloneCheck.ok;
+}
+const opencodeArgs = args => (args || []).filter(a => a !== '--standalone' || opencodeHasStandalone());
+// Codex asks "trust this folder?" on its first run in a folder; a clideck ask typed into that prompt answers it and
+// Codex quits. The user opened the team in this folder, so trust it for this session only (not written to config.toml).
+const codexTrust = cwd => cwd ? ['-c', `projects.'${String(cwd).replace(/'/g, '')}'.trust_level=trusted`] : [];
+const MEMBER_NOTE ='You are a member of a CliDeck team. Take tasks from your Orchestrator (your parent session), do only the brief, save deliverables as files in the working folder, and report what you made with ATTACH lines. Ask the Orchestrator if the brief is unclear. Never publish, post, send messages or spend money unless the brief says the user approved it.';
 const persona = name => fs.readFileSync(join(__dirname, 'team-personas', `${name}.md`), 'utf8').replace(/\r\n/g, '\n').replace(/^---\n[\s\S]*?\n---\n/, '').trim();
 
 // Compact at 200K instead of growing to 1M: every tool turn re-reads the whole context.
 const TEAM_ENV = { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '200000' };
+
+// Members you add to an open team with `clideck team add <name>` that are in no preset. API runs Claude through the
+// Agent SDK on the user's Claude Console API key (~/.clideck/anthropic-api-key), so it spends API credit, not
+// subscription quota.
+const ADDONS = [
+  { name: 'API', role: 'API', presetId: 'claude-api', model: 'claude-sonnet-5-5', args: ['--model', 'claude-sonnet-5-5', '--append-system-prompt', MEMBER_NOTE] },
+];
+
+// Claude members get model, effort and persona flags; other CLIs (OpenCode, Codex) keep their own args and get the
+// role brief as their assignment.
+function launchOf(m, cwd) {
+  if (!m.presetId) return { args: ['--model', m.model, ...(m.effort ? ['--effort', m.effort] : []), ...(m.persona || m.note ? ['--append-system-prompt', [MEMBER_NOTE, m.note, m.persona && persona(m.persona)].filter(Boolean).join('\n\n')] : [])], env: TEAM_ENV };
+  return { args: m.presetId === 'codex' ? [...m.args, ...codexTrust(cwd)] : opencodeArgs(m.args), env: m.env };
+}
 
 function createTeam({ preset = 'coding', projectId = null, cwd } = {}, sessionsApi, cfg) {
   const members = PRESETS[preset];
@@ -61,15 +93,35 @@ function createTeam({ preset = 'coding', projectId = null, cwd } = {}, sessionsA
   let parent = null;
   for (const m of members) {
     const name = taken.has(m.name.toLowerCase()) ? `${m.name} ${teamId.slice(-4)}` : m.name;
-    const claude = !m.presetId; // other CLIs (OpenCode) keep their own model config and get the role brief as their assignment
-    const r = sessionsApi.createProgrammatic({ presetId: m.presetId || 'claude-code', name, projectId, cwd,
-      ...(claude ? { args: ['--model', m.model, ...(m.effort ? ['--effort', m.effort] : []), ...(m.persona || m.note ? ['--append-system-prompt', [MEMBER_NOTE, m.note, m.persona && persona(m.persona)].filter(Boolean).join('\n\n')] : [])], env: TEAM_ENV } : { args: m.args, env: m.env }),
+    const r = sessionsApi.createProgrammatic({ presetId: m.presetId || 'claude-code', name, projectId, cwd, ...launchOf(m, cwd),
       details: { teamId, role: m.role, parentSessionId: parent, currentTask: '' } }, cfg);
     if (r.error) throw Object.assign(new Error(`${name}: ${r.error}${created.length ? ` (already opened: ${created.map(c => c.name).join(', ')})` : ''}`), { status: 409 });
     created.push({ id: r.id, name, role: m.role, model: m.model });
     parent ||= r.id;
   }
   return { teamId, members: created };
+}
+
+// `clideck team add <member>`: adds one preset member (e.g. the Codex backup) under the Orchestrator of a team that
+// is already open, so teams created before the member existed can use it without being rebuilt.
+function addMember({ member, teamId, projectId = null, cwd } = {}, sessionsApi, cfg) {
+  const pool = [...Object.values(PRESETS).flat(), ...ADDONS].filter(x => x.role !== 'Orchestrator');
+  const m = pool.find(x => x.name.toLowerCase() === String(member || '').toLowerCase());
+  if (!m) throw Object.assign(new Error(`Unknown member "${member}". Members: ${[...new Set(pool.map(x => x.name.toLowerCase()))].join(', ')}`), { status: 400 });
+  const here = [...sessionsApi.getSessions().entries()].filter(([, s]) => (s.projectId || null) === projectId);
+  const leads = here.filter(([, s]) => { const d = detailsOf(s); return d.role === 'Orchestrator' && !d.parentSessionId && d.teamId && (!teamId || d.teamId === teamId); });
+  if (!leads.length) throw Object.assign(new Error('No open team Orchestrator in this project. Resume the Orchestrator first, or pass --team <teamId>.'), { status: 404 });
+  if (leads.length > 1) throw Object.assign(new Error(`More than one team is open here (${leads.map(([, s]) => detailsOf(s).teamId).join(', ')}). Pass --team <teamId>.`), { status: 409 });
+  const [leadId, lead] = leads[0];
+  const team = detailsOf(lead).teamId;
+  if (here.some(([, s]) => detailsOf(s).teamId === team && detailsOf(s).role === m.role)) throw Object.assign(new Error(`Team ${team} already has a ${m.role} member`), { status: 409 });
+  const taken = new Set(here.map(([, s]) => String(s.name).toLowerCase()));
+  const name = taken.has(m.name.toLowerCase()) ? `${m.name} ${team.slice(-4)}` : m.name;
+  const dir = lead.cwd || cwd;
+  const r = sessionsApi.createProgrammatic({ presetId: m.presetId || 'claude-code', name, projectId, cwd: dir, ...launchOf(m, dir),
+    details: { teamId: team, role: m.role, parentSessionId: leadId, currentTask: '' } }, cfg);
+  if (r.error) throw Object.assign(new Error(`${name}: ${r.error}`), { status: 409 });
+  return { teamId: team, members: [{ id: r.id, name, role: m.role, model: m.model }] };
 }
 
 async function handleHttp(req, res, sessionsApi, getConfig) {
@@ -88,8 +140,10 @@ async function handleHttp(req, res, sessionsApi, getConfig) {
       if (!caller) throw Object.assign(new Error('Caller session is not active. Run inside a CliDeck session or pass --project <name>.'), { status: 404 });
       where = { projectId: caller.projectId || null, cwd: caller.cwd };
     }
-    sendJson(res, 200, createTeam({ preset: p.preset || 'coding', ...where }, sessionsApi, cfg));
+    sendJson(res, 200, p.member
+      ? addMember({ member: p.member, teamId: p.team, ...where }, sessionsApi, cfg)
+      : createTeam({ preset: p.preset || 'coding', ...where }, sessionsApi, cfg));
   } catch (e) { sendJson(res, e.status || 500, { error: e.message }); }
 }
 
-module.exports = { PRESETS, createTeam, handleHttp };
+module.exports = { PRESETS, createTeam, addMember, handleHttp, _setStandaloneCheck: ok => { standaloneCheck = { at: Date.now(), ok }; } };

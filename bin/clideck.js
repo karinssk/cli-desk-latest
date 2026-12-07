@@ -13,6 +13,7 @@ function usage() {
     '  clideck ask status [--json] [--all]',
     '  clideck ask --session <name-or-id> --message <text> [--timeout 10m]',
     '  clideck team create [coding|hardware|marketing|opencode] [--project <name>]   Open a full agent team',
+    '  clideck team add <member> [--project <name>] [--team <teamId>]   Add one member (e.g. codex) to an open team',
     '',
     'Options:',
     '  --host <host>     Host to bind. Default: 127.0.0.1. Use 0.0.0.0 for LAN access.',
@@ -76,6 +77,10 @@ if (args[0] === 'master') {
   require('../clideck-team-cli').run(args.slice(1));
 } else if (args[0] === 'ask') {
   require('../clideck-ask-cli').run(args.slice(1));
+} else if (args[0] === 'api-agent') {
+  // Claude API team member (Agent SDK, paid from API credit); launched by the claude-api preset.
+  process.argv.splice(2, 1);
+  import('../api-agent.mjs').catch(e => { console.error(e.message); process.exit(1); });
 } else if (args.includes('--help') || args.includes('-h')) {
   console.log(usage());
 } else if (args.includes('--version') || args.includes('-v')) {

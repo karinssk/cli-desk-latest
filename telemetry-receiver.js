@@ -150,6 +150,8 @@ function handleLogs(req, res) {
           broadcastFn?.({ type: 'session.status', id: resolvedId, working: true, source: 'telemetry' });
         }
         if (serviceName === 'clideck-agent' && eventName === 'clideck.agent_idle') {
+          // The Claude API member (api-agent.mjs) sends its final answer with idle, so clideck ask gets the exact text.
+          if (attrs['clideck.answer']) require('./transcript').recordDirectAnswer(resolvedId, String(attrs['clideck.answer']));
           broadcastFn?.({ type: 'session.status', id: resolvedId, working: false, source: 'telemetry' });
         }
 

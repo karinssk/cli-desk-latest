@@ -171,6 +171,12 @@ function connect() {
         state.usage = { data: msg.usage || state.usage?.data, at: msg.at || state.usage?.at, error: msg.error };
         renderPlanUsage();
         break;
+      case 'agentUsage': {
+        const prev = state.agentUsage?.[msg.provider];
+        state.agentUsage = { ...state.agentUsage, [msg.provider]: { data: msg.usage || prev?.data, at: msg.at || prev?.at, error: msg.error } };
+        renderPlanUsage();
+        break;
+      }
       case 'session.context': {
         const entry = state.terms.get(msg.id);
         if (entry) entry.contextUsage = { data: msg.context || entry.contextUsage?.data, at: msg.at || entry.contextUsage?.at, error: msg.error };

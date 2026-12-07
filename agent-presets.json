@@ -137,6 +137,18 @@
     }
   },
   {
+    "presetId": "claude-api",
+    "name": "Claude API",
+    "icon": "/img/claude-code.png",
+    "command": "clideck api-agent",
+    "lineage": "clideck-agent",
+    "isAgent": true,
+    "canResume": false,
+    "resumeCommand": null,
+    "sessionIdPattern": null,
+    "outputMarker": "•"
+  },
+  {
     "presetId": "shell",
     "name": "Shell",
     "icon": "terminal",

@@ -172,8 +172,17 @@ function updateAgentCandidate(id, presetId, lines) {
   candidate.update(id, presetId, lines, getUsers(id));
 }
 
+// Agents that report their own final answer (the Claude API member): store it as is and skip the screen parse.
+const directAnswer = {};
+function recordDirectAnswer(id, text) {
+  directAnswer[id] = true;
+  if (!text || text === lastAgentText[id]) return;
+  lastAgentText[id] = text;
+  store(id, 'agent', text);
+}
+
 function commitAgentCandidate(id, presetId) {
-  if (!finalizePreset[id]) return;
+  if (!finalizePreset[id] || directAnswer[id]) return;
   const text = candidate.get(id);
   if (!text) { tlog(id, 'candidate commit skip empty'); clog(id, 'candidate commit skip empty'); return; }
   if (text === lastAgentText[id]) { tlog(id, 'candidate commit skip duplicate'); clog(id, 'candidate commit skip duplicate'); return; }
@@ -330,4 +339,4 @@ function stripMenu(lines, presetId) {
   return lines.filter((_, i) => i < block.startIdx || i > block.endIdx);
 }
 
-module.exports = { init, trackInput, recordInjectedInput, trackOutput, updateAgentCandidate, commitAgentCandidate, clearAgentCandidate, parseTurnsFromLines, getTurns, getEntriesSince, getCache, getReplayText, clear, setPrefix, setFinalizeOnIdle, detectMenu, stripMenu };
+module.exports = { init, trackInput, recordInjectedInput, trackOutput, updateAgentCandidate, commitAgentCandidate, recordDirectAnswer, clearAgentCandidate, parseTurnsFromLines, getTurns, getEntriesSince, getCache, getReplayText, clear, setPrefix, setFinalizeOnIdle, detectMenu, stripMenu };

@@ -54,10 +54,9 @@ const plugins = require('./plugin-loader');
 const { upsertCodexConfig, stripCodexConfig, validateCodexConfigToml, readCodexSetup } = require('./codex-config');
 const { installCodexHooks, removeCodexHooks, codexHooksHealthy, codexHooksRemain } = require('./codex-hooks');
 
-const opencodePluginDir = join(
-  process.platform === 'win32' ? (process.env.APPDATA || join(os.homedir(), 'AppData', 'Roaming')) : join(os.homedir(), '.config'),
-  'opencode', 'plugins'
-);
+// OpenCode reads XDG config (~/.config/opencode) on every OS, Windows included; a bridge in %APPDATA% never loads,
+// so CliDeck never sees session.idle and asks to OpenCode members never complete.
+const opencodePluginDir = join(process.env.XDG_CONFIG_HOME || join(os.homedir(), '.config'), 'opencode', 'plugins');
 // Resolve opencode preset paths for current platform
 for (const p of presets) {
   if (p.presetId !== 'opencode') continue;
@@ -92,9 +91,16 @@ function parseVersion(text) {
   return m ? m[1] : '';
 }
 
+// On Windows most agent CLIs are npm .cmd shims, which execFileSync cannot run without a shell (ENOENT/EINVAL);
+// a blank version then shows a false "Update required" and turns off that agent's bridge.
 function getInstalledVersion(bin) {
-  try { return parseVersion(execFileSync(bin, ['--version'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })); } catch {}
-  try { return parseVersion(execFileSync(bin, ['-v'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })); } catch {}
+  const opts = { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 15000, windowsHide: true };
+  const run = flag => process.platform === 'win32' && /^[\w.-]+$/.test(bin)
+    ? require('child_process').execSync(`${bin} ${flag}`, opts)
+    : execFileSync(bin, [flag], opts);
+  for (const flag of ['--version', '-v']) {
+    try { const v = parseVersion(run(flag)); if (v) return v; } catch {}
+  }
   return '';
 }
 
@@ -414,6 +420,14 @@ function onConnection(ws) {
           .then(usage => ws.readyState === 1 && ws.send(JSON.stringify({ type: 'usage', usage, at: Date.now() })),
             err => ws.readyState === 1 && ws.send(JSON.stringify({ type: 'usage', error: err.message })));
         break;
+      case 'agentUsage.get': { // Codex / OpenCode Go plan limits for the selected session's agent
+        const provider = msg.provider === 'codex' || msg.provider === 'opencode' ? msg.provider : null;
+        if (!provider) break;
+        require('./agent-usage').agentUsage(provider)
+          .then(usage => ws.readyState === 1 && ws.send(JSON.stringify({ type: 'agentUsage', provider, usage, at: Date.now() })),
+            err => ws.readyState === 1 && ws.send(JSON.stringify({ type: 'agentUsage', provider, error: err.message })));
+        break;
+      }
       case 'session.context.get': {
         const s = sessions.getSessions().get(msg.id);
         const reply = body => { if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'session.context', id: msg.id, ...body })); };

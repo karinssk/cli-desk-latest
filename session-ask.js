@@ -132,10 +132,15 @@ function submitAskInput(sessionsApi, targetId, message) {
   sessionsApi.input({ id: targetId, data: `${BRACKETED_PASTE_START}${payload}${BRACKETED_PASTE_END}` });
   const delay = askSubmitDelay(message);
   timers.push(setTimeout(() => sessionsApi.input({ id: targetId, data: '\r' }), delay));
-  timers.push(setTimeout(() => {
-    const target = sessions.get(targetId);
-    if (target && !target.working) sessionsApi.input({ id: targetId, data: '\r' });
-  }, delay + 1500));
+  // Retry Enter while the target has not started. Codex on Windows reads a long paste as a burst of keys and can
+  // swallow Enters that arrive while it is still taking the paste in (seen with a ~3K char brief), so keep trying
+  // for ~15s. An extra Enter on an empty prompt does nothing.
+  for (const extra of [1500, 4000, 8000, 15000]) {
+    timers.push(setTimeout(() => {
+      const target = sessions.get(targetId);
+      if (target && !target.working) sessionsApi.input({ id: targetId, data: '\r' });
+    }, delay + extra));
+  }
 
   return () => timers.forEach(clearTimeout);
 }

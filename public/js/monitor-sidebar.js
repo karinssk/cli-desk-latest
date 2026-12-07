@@ -391,15 +391,38 @@ function requestUsage(force) {
   if (!send({ type: 'usage.get' })) state.usage = { ...state.usage, loading: false, error: 'Disconnected' };
 }
 
+// Codex and OpenCode Go sessions show their own plan (from agent-usage.js on the server) instead of Claude's.
+function agentProvider() {
+  const preset = state.terms.get(state.active)?.presetId || '';
+  return preset === 'codex' ? 'codex' : preset === 'opencode' ? 'opencode' : null;
+}
+function requestAgentUsage(provider, force) {
+  const u = state.agentUsage?.[provider];
+  if (u?.loading || (!force && u?.at && Date.now() - u.at < (provider === 'codex' ? 15000 : 60000))) return; // Codex is read from memory, OpenCode is a web call
+  state.agentUsage = { ...state.agentUsage, [provider]: { ...u, loading: true } };
+  if (!send({ type: 'agentUsage.get', provider })) state.agentUsage[provider] = { ...u, loading: false, error: 'Disconnected' };
+}
+// Same style as Claude's /usage reset text, e.g. "Dec 6, 8pm".
+function resetText(ms) {
+  const d = new Date(ms);
+  if (!Number.isFinite(d.getTime())) return '';
+  const h = d.getHours(), m = d.getMinutes();
+  return `${d.toLocaleString('en-US', { month: 'short' })} ${d.getDate()}, ${h % 12 || 12}${m ? `:${String(m).padStart(2, '0')}` : ''}${h < 12 ? 'am' : 'pm'}`;
+}
+
 export function renderPlanUsage() {
   if (panel.hidden) return;
-  requestUsage();
-  const box = document.getElementById('monitor-usage'), u = state.usage, d = u?.data;
+  const provider = agentProvider();
+  if (provider) requestAgentUsage(provider); else requestUsage();
+  const box = document.getElementById('monitor-usage');
+  const u = provider ? state.agentUsage?.[provider] : state.usage, d = u?.data;
   box.replaceChildren();
   if (!d) { box.append(el('p', 'ctx-note', u?.error || 'Loading…')); return; }
+  if (d.plan) box.append(el('p', 'ctx-note', d.plan));
   for (const lim of d.limits) {
     const row = el('div', 'use-row'), top = el('div', 'use-top'), bar = el('div', 'use-bar'), fill = el('span');
-    top.append(el('span', '', lim.name), el('span', '', lim.resets ? `Resets ${lim.resets}` : ''), el('span', '', `${lim.percent}%`));
+    const resets = lim.resets || (lim.resetsAt ? resetText(lim.resetsAt) : '');
+    top.append(el('span', '', lim.name), el('span', '', lim.limited ? `Limit reached · resets ${resets}` : resets ? `Resets ${resets}` : ''), el('span', '', `${lim.percent}%`));
     fill.style.cssText = `width:${Math.min(100, lim.percent)}%;background:${lim.percent >= 90 ? '#e5534b' : lim.percent >= 70 ? '#d99a2b' : '#5b8def'}`;
     bar.append(fill); row.append(top, bar); box.append(row);
   }
@@ -409,10 +432,15 @@ export function renderPlanUsage() {
     box.append(det);
   }
   if (u.error) box.append(el('p', 'ctx-note', `Refresh failed: ${u.error}`));
+  else if (provider === 'codex' && d.asOf) { const s = Math.round((Date.now() - d.asOf) / 1000); box.append(el('p', 'ctx-note', `As of Codex's last reply · ${s < 60 ? `${s}s` : s < 3600 ? `${Math.round(s / 60)}m` : `${Math.round(s / 3600)}h`} ago`)); }
   else if (u.at) { const s = Math.round((Date.now() - u.at) / 1000); box.append(el('p', 'ctx-note', `Live · updated ${s < 60 ? `${s}s` : `${Math.round(s / 60)}m`} ago`)); }
 }
 
-document.getElementById('monitor-ctx-refresh').addEventListener('click', () => { if (state.active) requestContext(state.active); requestUsage(true); });
+document.getElementById('monitor-ctx-refresh').addEventListener('click', () => {
+  if (state.active) requestContext(state.active);
+  const provider = agentProvider();
+  if (provider) requestAgentUsage(provider, true); else requestUsage(true);
+});
 
 document.getElementById('monitor-copy-id').addEventListener('click', async () => {
   if (!state.active) return;

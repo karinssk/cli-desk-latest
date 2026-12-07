@@ -4,11 +4,13 @@ const { PRESETS } = require('./team');
 const usage = () => [
   'Usage:',
   '  clideck team create [preset] [--project <name-or-id>]',
+  '  clideck team add <member> [--project <name-or-id>] [--team <teamId>]   e.g. add codex',
   '',
   'Opens a full agent team in the caller session\'s project and folder,',
   'or with --project in that CliDeck project\'s folder (works from any terminal).',
   `Presets: ${Object.entries(PRESETS).map(([k, m]) => `${k} (${m.map(x => `${x.name}/${x.model}`).join(', ')})`).join('; ')}`,
   'Give the Orchestrator your task; it plans, sends slices to the team members, and reviews and tests with subagents.',
+  'team add puts one more member (e.g. the Codex backup) under the Orchestrator of a team that is already open.',
 ].join('\n');
 
 function post(path, body) {
@@ -30,12 +32,18 @@ function post(path, body) {
 
 async function run(args) {
   try {
-    if (args[0] !== 'create' || args.includes('-h') || args.includes('--help')) { console.log(usage()); return; }
-    const rest = args.slice(1), i = rest.indexOf('--project');
-    const project = i >= 0 ? rest.splice(i, 2)[1] : undefined;
-    if (i >= 0 && !project) throw new Error('--project needs a project name or id');
+    if (!['create', 'add'].includes(args[0]) || args.includes('-h') || args.includes('--help')) { console.log(usage()); return; }
+    const rest = args.slice(1);
+    const flag = f => { const i = rest.indexOf(f); if (i < 0) return undefined; const v = rest.splice(i, 2)[1]; if (!v) throw new Error(`${f} needs a value`); return v; };
+    const project = flag('--project'), team = flag('--team');
     const callerSessionId = process.env.CLIDECK_SESSION_ID;
     if (!callerSessionId && !project) throw new Error('Run this inside a CliDeck session, or pass --project <name>.');
+    if (args[0] === 'add') {
+      if (!rest[0]) throw new Error('Name the member to add, e.g. clideck team add codex');
+      const r = await post('/api/team/create', { callerSessionId, member: rest[0], project, team });
+      for (const m of r.members) console.log(`Added ${m.name} (${m.role}, ${m.model}) to team ${r.teamId} id=${m.id}`);
+      return;
+    }
     const r = await post('/api/team/create', { callerSessionId, preset: rest[0] || 'coding', project });
     console.log(`Team ${r.teamId} opened:`);
     for (const m of r.members) console.log(`  ${m.name} (${m.role}, ${m.model}) id=${m.id}`);

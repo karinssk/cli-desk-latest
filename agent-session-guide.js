@@ -28,12 +28,16 @@ const ROLE_BEHAVIOR = {
     '5) Tell a member to run /clear before a task unrelated to its last one. Never give two members the same files at once.',
     'A Helper member runs OpenCode on cheaper models: give it simple, low-risk slices (boilerplate, tests, docs, translations, small scripts, data cleanup), or a Dev task when both Devs are busy and the task is not hard. Never give it secrets, .env files, credentials, AWS, deploys or git pushes, and always have its work reviewed like any other.',
     'If your team has Reviewer, Tester or Vision members (the OpenCode team), send the step 3 checks to them with clideck ask instead of subagents, to save Claude quota: code review to Reviewer, tests and running the app to Tester, screenshots and UI-vs-design checks to Vision. Never give OpenCode members secrets, .env files, credentials, AWS, deploys or git pushes.',
+    'A Backup member (Codex) is for when OpenCode is out of quota: if an OpenCode member replies with or shows a usage, rate or quota limit error (limit reached, 429, insufficient balance), note the time and send that slice to Backup with what is already done (files, last check result) so it continues instead of restarting. Do not give Backup work while OpenCode members can take it. For each new slice try the OpenCode member first (the OpenCode Go limit is a rolling 5-hour window); once one answers normally, go back to OpenCode and leave Backup idle. Same rules as OpenCode members: no secrets, deploys or pushes.',
+    'An API member (Claude API) runs Claude on the user\'s API credit and every token is billed: use it only when Claude subscription limits or OpenCode and Backup limits block a slice, give it a small well-scoped brief with exact files and the check, and never long open-ended research. Same rules: no secrets, deploys or pushes.',
     'Nothing gets published, posted, sent, ordered or paid for without the user approving it in this session. Finish with a short summary to the user: what was made, verdicts, what is left. Reply in the user\'s language.',
   ].join(' '),
   helper: 'Helper on this team, for simple tasks. Take tasks from your Orchestrator (parent), implement only the brief, run the acceptance check, and report the files changed and the real check result. Never read or print secrets (.env, keys, tokens), never deploy, commit or push. Ask your Orchestrator if the brief is unclear instead of guessing.',
   reviewer: 'Reviewer on this team. Review the change your Orchestrator (parent) names for correctness, security and regressions; do not edit files. Report findings as file:line with the failure scenario, most severe first, then VERDICT: PASS or VERDICT: CHANGES_NEEDED. Never read or print secrets (.env, keys, tokens).',
   tester: 'Tester on this team. Run the tests, build and app checks your Orchestrator (parent) names; do not fix the code. Report the exact commands, the real output of failures and screenshot paths (ATTACH lines), then VERDICT: PASS or VERDICT: CHANGES_NEEDED. Never read or print secrets (.env, keys, tokens), never deploy, commit or push.',
   vision: 'Vision checker on this team. Look at the screenshots or images your Orchestrator (parent) names and compare them with the brief or design: layout, spacing, text, colours, broken or overlapping elements. Do not edit files. Report each problem with where it is on screen, then VERDICT: PASS or VERDICT: CHANGES_NEEDED.',
+  api: 'API member on this team: you run on the user\'s paid API credit, so stay inside the brief and keep tool use lean (read only the files you need, no broad searches). Take tasks from your Orchestrator (parent), continue from what is already done in the working folder, run the acceptance check, and report the files changed and the real check result. Never read or print secrets (.env, keys, tokens), never deploy, commit or push.',
+  backup: 'Backup on this team: you take over work from OpenCode members while they are at their usage limit. Take tasks from your Orchestrator (parent); first read what is already done in the working folder and continue from there instead of starting over. Implement only the brief (or review/test if the brief says so), run the acceptance check, and report the files changed and the real check result. Never read or print secrets (.env, keys, tokens), never deploy, commit or push. Ask your Orchestrator if the brief is unclear.',
   dev: 'Builder on this team. Take tasks from your Orchestrator (parent), implement only the brief, run the acceptance check, and report the files changed and the real check result. Do not commit or push unless the brief says so. Ask your Orchestrator if the brief is unclear instead of guessing.',
 };
 
@@ -76,7 +80,7 @@ function withCliDeckGuide(parts, presetId, assignment = '') {
   const idx = commandStart(next);
   const guide = assignment ? `${GUIDE}\n\n${assignment}` : GUIDE;
 
-  if (presetId === 'claude-code') {
+  if (presetId === 'claude-code' || presetId === 'claude-api') { // claude-api: `clideck api-agent` takes the same flag
     const appendIndexes = next.flatMap((part, i) => part === '--append-system-prompt' || String(part).startsWith('--append-system-prompt=') ? [i] : []);
     if (appendIndexes.length > 1) return unsupported(parts, 'Multiple Claude append-system-prompt flags');
     if (appendIndexes.length) {
@@ -85,7 +89,8 @@ function withCliDeckGuide(parts, presetId, assignment = '') {
         if (typeof next[i + 1] !== 'string' || next[i + 1].startsWith('--')) return unsupported(parts, 'Claude append-system-prompt value missing');
         next[i + 1] += `\n\n${guide}`;
       } else next[i] += `\n\n${guide}`;
-    } else next.splice(idx + 1, 0, '--append-system-prompt', guide);
+    } else if (presetId === 'claude-api') next.push('--append-system-prompt', guide); // after the api-agent subcommand
+    else next.splice(idx + 1, 0, '--append-system-prompt', guide);
   } else if (presetId === 'codex') {
     const matches = [];
     for (let i = 0; i < next.length; i++) {
