@@ -12,7 +12,7 @@ function usage() {
     '  clideck master --today [--recover --all | --recover --session <id>]',
     '  clideck ask status [--json] [--all]',
     '  clideck ask --session <name-or-id> --message <text> [--timeout 10m]',
-    '  clideck team create [coding|hardware|marketing|opencode] [--project <name>]   Open a full agent team',
+    '  clideck team create [coding|lowcost|hardware|marketing|opencode] [--project <name>]   Open a full agent team',
     '  clideck team add <member> [--project <name>] [--team <teamId>]   Add one member (e.g. codex) to an open team',
     '',
     'Options:',

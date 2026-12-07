@@ -8,6 +8,8 @@ const { detailsOf } = require('./session-details');
 const fs = require('fs');
 const { join } = require('path');
 
+// OpenCode member: model and "no AWS MCP" come from its own config file (OpenCode has no --model flag).
+const openCode = (model, file) => ({ presetId: 'opencode', model, args: ['--standalone', '--auto'], env: { OPENCODE_CONFIG: join(__dirname, file) } });
 // Members with a persona get it as an appended system prompt (personas copied from the AI Agency bot).
 const PRESETS = {
   coding: [
@@ -16,7 +18,14 @@ const PRESETS = {
     { name: 'Dev 2', role: 'Dev', model: 'sonnet' },
     // Cheaper models for easy tasks and overflow. --standalone: its own server, so team-opencode.json (model, no AWS MCP)
     // applies to this session only; --auto: no permission prompts blocking clideck ask.
-    { name: 'Helper', role: 'Helper', presetId: 'opencode', model: 'kimi-k3.1-pro', args: ['--standalone', '--auto'], env: { OPENCODE_CONFIG: join(__dirname, 'team-opencode.json') } },
+    { name: 'Helper', role: 'Helper', ...openCode('deepseek-v4.1-flash', 'team-opencode.json') },
+  ],
+  // Cheap coding: Sonnet leads, OpenCode Go flash models write the code (OpenCode plan, not Claude quota).
+  lowcost: [
+    { name: 'Orchestrator', role: 'Orchestrator', model: 'sonnet' },
+    { name: 'Dev', role: 'Helper', ...openCode('deepseek-v4.1-flash', 'team-opencode.json') },
+    { name: 'Dev 2', role: 'Helper', ...openCode('glm-5.3-flash', 'team-opencode-glm.json') },
+    { name: 'Dev 3', role: 'Dev', model: 'haiku' }, // fallback only: uses the Claude quota
   ],
   hardware: [
     { name: 'Orchestrator', role: 'Orchestrator', model: 'opus' },

@@ -84,6 +84,11 @@ _setStandaloneCheck(true);
   assert.ok(parts[parts.length - 1].includes('CliDeck session guide') && parts[parts.length - 1].endsWith('ASSIGN'));
   assert.ok(withCliDeckGuide(['clideck', 'api-agent'], 'claude-api').slice(0, 3).join(' ') === 'clideck api-agent --append-system-prompt');
 }
+calls.length = 0; // lowcost: Sonnet lead, two OpenCode builders on different cheap models
+const lc = createTeam({ preset: 'lowcost', projectId: 'p4', cwd: '/tmp' }, api, {});
+assert.deepEqual(lc.members.map(m => `${m.name}/${m.model}`), ['Orchestrator/sonnet', 'Dev/deepseek-v4.1-flash', 'Dev 2/glm-5.3-flash', 'Dev 3/haiku']);
+assert.deepEqual(calls.slice(1, 3).map(c => JSON.parse(require('fs').readFileSync(c.env.OPENCODE_CONFIG, 'utf8')).model), ['opencode-go/deepseek-v4.1-flash', 'opencode-go/glm-5.3-flash']);
+assert.deepEqual([calls[3].presetId, calls[3].args.slice(0, 2)], ['claude-code', ['--model', 'haiku']]);
 // HTTP: --project opens in that project's folder without a caller session; errors are clean JSON.
 (async () => {
   const call = async body => {
