@@ -68,6 +68,10 @@ _setStandaloneCheck(true);
   const added = addMember({ member: 'Codex', projectId: 'p9' }, api2, {});
   assert.deepEqual([added.teamId, added.members[0].role, made[0].presetId, made[0].cwd, made[0].details.parentSessionId], ['opencode-69b3', 'Backup', 'codex', '/pos', 'lead']);
   assert.ok(made[0].args.includes("projects.'/pos'.trust_level=trusted"));
+  // The user's Codex command already bypasses approvals: --approve-for-me would make Codex exit at once.
+  old.delete('cx');
+  addMember({ member: 'Codex', projectId: 'p9' }, api2, { commands: [{ presetId: 'codex', command: 'codex --dangerously-bypass-approvals-and-sandbox' }] });
+  assert.ok(made[0].args.includes('--approve-for-me') && !made[1].args.includes('--approve-for-me'));
   assert.throws(() => addMember({ member: 'codex', projectId: 'p9' }, api2, {}), /already has a Backup/);
   assert.throws(() => addMember({ member: 'codex', projectId: 'nope' }, api2, {}), /No open team Orchestrator/);
   assert.throws(() => addMember({ member: 'ghost', projectId: 'p9' }, api2, {}), /Unknown member/);

@@ -88,9 +88,12 @@ const ADDONS = [
 
 // Claude members get model, effort and persona flags; other CLIs (OpenCode, Codex) keep their own args and get the
 // role brief as their assignment.
-function launchOf(m, cwd) {
+// Codex refuses --approve-for-me next to --dangerously-bypass-approvals-and-sandbox (or --yolo) and exits at once:
+// drop it when the user's Codex command in CliDeck already bypasses approvals.
+const codexBypasses = cfg => (cfg?.commands || []).some(c => c.presetId === 'codex' && /--dangerously-bypass-approvals-and-sandbox|--yolo\b/.test(c.command || ''));
+function launchOf(m, cwd, cfg) {
   if (!m.presetId) return { args: ['--model', m.model, ...(m.effort ? ['--effort', m.effort] : []), ...(m.persona || m.note ? ['--append-system-prompt', [MEMBER_NOTE, m.note, m.persona && persona(m.persona)].filter(Boolean).join('\n\n')] : [])], env: TEAM_ENV };
-  return { args: m.presetId === 'codex' ? [...m.args, ...codexTrust(cwd)] : opencodeArgs(m.args), env: m.env };
+  return { args: m.presetId === 'codex' ? [...m.args.filter(a => a !== '--approve-for-me' || !codexBypasses(cfg)), ...codexTrust(cwd)] : opencodeArgs(m.args), env: m.env };
 }
 
 function createTeam({ preset = 'coding', projectId = null, cwd } = {}, sessionsApi, cfg) {
@@ -102,7 +105,7 @@ function createTeam({ preset = 'coding', projectId = null, cwd } = {}, sessionsA
   let parent = null;
   for (const m of members) {
     const name = taken.has(m.name.toLowerCase()) ? `${m.name} ${teamId.slice(-4)}` : m.name;
-    const r = sessionsApi.createProgrammatic({ presetId: m.presetId || 'claude-code', name, projectId, cwd, ...launchOf(m, cwd),
+    const r = sessionsApi.createProgrammatic({ presetId: m.presetId || 'claude-code', name, projectId, cwd, ...launchOf(m, cwd, cfg),
       details: { teamId, role: m.role, parentSessionId: parent, currentTask: '' } }, cfg);
     if (r.error) throw Object.assign(new Error(`${name}: ${r.error}${created.length ? ` (already opened: ${created.map(c => c.name).join(', ')})` : ''}`), { status: 409 });
     created.push({ id: r.id, name, role: m.role, model: m.model });
@@ -127,7 +130,7 @@ function addMember({ member, teamId, projectId = null, cwd } = {}, sessionsApi, 
   const taken = new Set(here.map(([, s]) => String(s.name).toLowerCase()));
   const name = taken.has(m.name.toLowerCase()) ? `${m.name} ${team.slice(-4)}` : m.name;
   const dir = lead.cwd || cwd;
-  const r = sessionsApi.createProgrammatic({ presetId: m.presetId || 'claude-code', name, projectId, cwd: dir, ...launchOf(m, dir),
+  const r = sessionsApi.createProgrammatic({ presetId: m.presetId || 'claude-code', name, projectId, cwd: dir, ...launchOf(m, dir, cfg),
     details: { teamId: team, role: m.role, parentSessionId: leadId, currentTask: '' } }, cfg);
   if (r.error) throw Object.assign(new Error(`${name}: ${r.error}`), { status: 409 });
   return { teamId: team, members: [{ id: r.id, name, role: m.role, model: m.model }] };
