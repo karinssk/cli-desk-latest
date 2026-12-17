@@ -11,7 +11,9 @@ import path from 'node:path';
 const KEY_FILE = path.join(os.homedir(), '.clideck', 'anthropic-api-key');
 const args = process.argv.slice(2);
 const opt = name => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
-const model = opt('--model') || 'claude-sonnet-5-5';
+let model = opt('--model') || 'claude-sonnet-5-5';
+// `/model <name>` switches the model for the next turns (same short names as `clideck team add api --model`).
+const MODELS = { sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5', haiku: 'claude-haiku-5-5', fable: 'claude-fable-5-2' };
 const append = opt('--append-system-prompt');
 const resume = opt('--resume');
 
@@ -107,12 +109,25 @@ let buf = '', inPaste = false, enterTimer = null, afterCR = false;
 out('\x1b[?2004h'); // ask the terminal for bracketed paste, so pasted newlines are not Enter
 process.on('exit', () => out('\x1b[?2004l'));
 const prompt = () => out(`\n${bold('›')} `);
+async function switchModel(name) {
+  const done = msg => { out(msg); report('clideck.agent_idle', { 'clideck.answer': msg.replace(/\x1b\[[0-9;]*m/g, '').trim() }); prompt(); };
+  if (!name) return done(dim(`  Model: ${model}. Switch with /model ${Object.keys(MODELS).join(' | ')} or a full claude-* id.\n`));
+  const want = MODELS[name.toLowerCase()] || (/^claude-[a-z0-9.-]+$/i.test(name) ? name.toLowerCase() : null);
+  if (!want) return done(red(`  Unknown model "${name}". Use ${Object.keys(MODELS).join(', ')} or a full claude-* id.\n`));
+  try { await q.setModel(want); model = want; done(dim(`  Model switched to ${model} for the next turns.\n`)); }
+  catch (e) { done(red(`  Could not switch model: ${e.message}\n`)); }
+}
+
 function submit() {
   const text = buf.replace(/^\s+|\s+$/g, '');
   buf = '';
   if (!text) { if (!busy) prompt(); return; }
   const lines = text.split('\n');
   out(`\r\x1b[K› ${lines[0].slice(0, 200)}${lines.length > 1 ? dim(` (+${lines.length - 1} lines)`) : ''}\n`);
+  // `/model` typed here, or sent by an Orchestrator with clideck ask (strip the ask header and report-format note).
+  const body = text.replace(/^\[CliDeck ask from [^\]\n]*\]\s*/, '').replace(/\s*\(Report format:[\s\S]*\)\s*$/, '').trim();
+  const cmd = body.match(/^\/model(?:\s+(\S+))?$/i);
+  if (cmd && !busy) { switchModel(cmd[1]); return; }
   busy = true;
   report('clideck.turn_start');
   push(text);

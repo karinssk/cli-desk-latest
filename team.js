@@ -85,6 +85,14 @@ const TEAM_ENV = { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '200000' };
 const ADDONS = [
   { name: 'API', role: 'API', presetId: 'claude-api', model: 'claude-sonnet-5-5', args: ['--model', 'claude-sonnet-5-5', '--append-system-prompt', MEMBER_NOTE] },
 ];
+// Models the API member can run: short names for the CLI and panel, or any full claude-* model id.
+const API_MODELS = { sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5', haiku: 'claude-haiku-5-5', fable: 'claude-fable-5-2' };
+function apiModel(model) {
+  const want = String(model || '').trim().toLowerCase();
+  if (API_MODELS[want]) return API_MODELS[want];
+  if (/^claude-[a-z0-9.-]+$/.test(want)) return want;
+  throw Object.assign(new Error(`Unknown model "${model}". Use ${Object.keys(API_MODELS).join(', ')} or a full claude-* model id.`), { status: 400 });
+}
 
 // Claude members get model, effort and persona flags; other CLIs (OpenCode, Codex) keep their own args and get the
 // role brief as their assignment.
@@ -116,10 +124,15 @@ function createTeam({ preset = 'coding', projectId = null, cwd } = {}, sessionsA
 
 // `clideck team add <member>`: adds one preset member (e.g. the Codex backup) under the Orchestrator of a team that
 // is already open, so teams created before the member existed can use it without being rebuilt.
-function addMember({ member, teamId, projectId = null, cwd } = {}, sessionsApi, cfg) {
+function addMember({ member, teamId, projectId = null, cwd, model } = {}, sessionsApi, cfg) {
   const pool = [...Object.values(PRESETS).flat(), ...ADDONS].filter(x => x.role !== 'Orchestrator');
-  const m = pool.find(x => x.name.toLowerCase() === String(member || '').toLowerCase());
+  let m = pool.find(x => x.name.toLowerCase() === String(member || '').toLowerCase());
   if (!m) throw Object.assign(new Error(`Unknown member "${member}". Members: ${[...new Set(pool.map(x => x.name.toLowerCase()))].join(', ')}`), { status: 400 });
+  if (model) { // only the API member picks its model when added; the others keep their preset's model
+    if (m.presetId !== 'claude-api') throw Object.assign(new Error(`--model is only for the api member (${m.name} uses ${m.model})`), { status: 400 });
+    const id = apiModel(model);
+    m = { ...m, model: id, args: m.args.map((a, i, all) => all[i - 1] === '--model' ? id : a) };
+  }
   const here = [...sessionsApi.getSessions().entries()].filter(([, s]) => (s.projectId || null) === projectId);
   const leads = here.filter(([, s]) => { const d = detailsOf(s); return d.role === 'Orchestrator' && !d.parentSessionId && d.teamId && (!teamId || d.teamId === teamId); });
   if (!leads.length) throw Object.assign(new Error('No open team Orchestrator in this project. Resume the Orchestrator first, or pass --team <teamId>.'), { status: 404 });
@@ -153,9 +166,9 @@ async function handleHttp(req, res, sessionsApi, getConfig) {
       where = { projectId: caller.projectId || null, cwd: caller.cwd };
     }
     sendJson(res, 200, p.member
-      ? addMember({ member: p.member, teamId: p.team, ...where }, sessionsApi, cfg)
+      ? addMember({ member: p.member, teamId: p.team, model: p.model, ...where }, sessionsApi, cfg)
       : createTeam({ preset: p.preset || 'coding', ...where }, sessionsApi, cfg));
   } catch (e) { sendJson(res, e.status || 500, { error: e.message }); }
 }
 
-module.exports = { PRESETS, createTeam, addMember, handleHttp, _setStandaloneCheck: ok => { standaloneCheck = { at: Date.now(), ok }; } };
+module.exports = { PRESETS, API_MODELS, createTeam, addMember, handleHttp, _setStandaloneCheck: ok => { standaloneCheck = { at: Date.now(), ok }; } };

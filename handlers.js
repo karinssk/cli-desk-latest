@@ -412,6 +412,16 @@ function onConnection(ws) {
         } catch (e) { ws.send(JSON.stringify({ type: 'error', message: e.message })); }
         break;
       }
+      case 'team.addMember': { // panel: add one member (the API member with its model) to this session's team
+        const from = sessions.getSessions().get(msg.id);
+        try {
+          if (!from) throw new Error('Session not active');
+          const { detailsOf } = require('./session-details');
+          const r = require('./team').addMember({ member: msg.member, model: msg.model, teamId: detailsOf(from).teamId || undefined, projectId: from.projectId || null, cwd: from.cwd }, sessions, cfg);
+          ws.send(JSON.stringify({ type: 'team.created', ...r }));
+        } catch (e) { ws.send(JSON.stringify({ type: 'error', message: e.message })); }
+        break;
+      }
       case 'tasks.get':
         ws.send(JSON.stringify({ type: 'tasks', id: msg.id || null, tasks: require('./tasks').list(msg.id) }));
         break;

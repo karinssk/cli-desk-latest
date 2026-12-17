@@ -735,6 +735,15 @@
       </select>
       <button id="monitor-team-create-btn" type="button" title="Open the team in this session's project folder">+ Create team</button>
     </div>
+    <div id="monitor-team-api" class="monitor-team-create" hidden>
+      <select id="monitor-team-api-model" aria-label="Claude API member model">
+        <option value="sonnet">Claude API · Sonnet 5.5</option>
+        <option value="opus">Claude API · Opus 5.5</option>
+        <option value="haiku">Claude API · Haiku 5.5</option>
+        <option value="fable">Claude API · Fable 5.2</option>
+      </select>
+      <button id="monitor-team-api-btn" type="button" title="Add a Claude member billed to your API credit under this team's Orchestrator">+ Add API member</button>
+    </div>
     <div id="monitor-team" aria-label="Team sessions"></div>
     <section id="monitor-native-team" hidden><h3 class="monitor-section">Chat agents</h3><p id="monitor-native-summary" class="text-xs" aria-live="polite"></p><div id="monitor-native-members"></div></section>
     <h3 class="monitor-section">Session</h3>

@@ -119,7 +119,10 @@ function spawnSession(id, cmd, parts, cwd, name, themeId, commandId, savedToken,
   const launchParts = withCliDeckGuide(parts, preset?.presetId, notice);
   const telemetryEnv = buildTelemetryEnv(id, cmd);
   const colorEnv = isLightTheme(themeId) ? { COLORFGBG: '0;15' } : { COLORFGBG: '15;0' };
-  const extraEnv = commandEnv(cmd);
+  // Claude Code queues analytics it fails to upload in ~/.claude/telemetry; with many team sessions that grew to
+  // 26 GB and filled the disk. Opt CliDeck's Claude sessions out of it (OTEL status events to CliDeck are separate).
+  const optOutEnv = ['claude-code', 'claude-api'].includes(preset?.presetId) ? { DISABLE_TELEMETRY: '1' } : {};
+  const extraEnv = { ...optOutEnv, ...commandEnv(cmd) };
   let term;
   try {
     term = pty.spawn(launchParts[0], launchParts.slice(1), {
@@ -607,7 +610,7 @@ function saveSessions(cfg) {
   const pending = resumable.filter(s => !liveIds.has(s.id));
   const data = [...live, ...pending];
 
-  writeFileSync(SAVED_PATH, JSON.stringify(data, null, 2));
+  writeSaved(data);
   if (skippedNoToken > 0 && skippedNoToken !== lastSkippedNoTokenWarn) {
     console.warn(`Skipped ${skippedNoToken} resumable session(s): no session token captured`);
   }
@@ -615,12 +618,32 @@ function saveSessions(cfg) {
   return data.length;
 }
 
+// A reboot or power cut during a plain writeFileSync left sessions.json empty, and the next start then saved [] over
+// it and every session was gone. Write a temp file and rename it over (atomic on NTFS), and keep the last non-empty
+// list in sessions.json.bak so a broken or empty file can be recovered on load.
+const BACKUP_PATH = SAVED_PATH + '.bak';
+function readList(path) {
+  try { const list = JSON.parse(readFileSync(path, 'utf8')); return Array.isArray(list) ? list : null; } catch { return null; }
+}
+function writeSaved(data) {
+  const fs = require('fs');
+  const tmp = SAVED_PATH + '.tmp';
+  const fd = fs.openSync(tmp, 'w');
+  try { fs.writeSync(fd, JSON.stringify(data, null, 2)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  const prev = existsSync(SAVED_PATH) ? readList(SAVED_PATH) : null;
+  if (prev?.length) { try { fs.copyFileSync(SAVED_PATH, BACKUP_PATH); } catch {} }
+  fs.renameSync(tmp, SAVED_PATH);
+}
+
 function loadSessions() {
-  if (!existsSync(SAVED_PATH)) return;
-  try {
-    resumable = JSON.parse(readFileSync(SAVED_PATH, 'utf8'));
-    console.log(`Loaded ${resumable.length} resumable session(s)`);
-  } catch { resumable = []; }
+  if (!existsSync(SAVED_PATH) && !existsSync(BACKUP_PATH)) return;
+  let list = readList(SAVED_PATH);
+  if (!list) { // unreadable or truncated; a real "[]" (user closed everything) stays empty
+    const bak = existsSync(BACKUP_PATH) ? readList(BACKUP_PATH) : null;
+    if (bak?.length) { console.warn(`sessions.json is unreadable; restored ${bak.length} session(s) from sessions.json.bak`); list = bak; }
+  }
+  resumable = list || [];
+  console.log(`Loaded ${resumable.length} resumable session(s)`);
 }
 
 let autoSaveInterval = null;

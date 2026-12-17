@@ -87,6 +87,17 @@ _setStandaloneCheck(true);
   assert.equal(parts.filter(p => p === '--append-system-prompt').length, 1);
   assert.ok(parts[parts.length - 1].includes('CliDeck session guide') && parts[parts.length - 1].endsWith('ASSIGN'));
   assert.ok(withCliDeckGuide(['clideck', 'api-agent'], 'claude-api').slice(0, 3).join(' ') === 'clideck api-agent --append-system-prompt');
+  // --model picks the API member's model (short name or full id); other members refuse it, bad names are refused.
+  for (const [want, id] of [['opus', 'claude-opus-5-5'], ['Haiku', 'claude-haiku-5-5'], ['claude-fable-5-2', 'claude-fable-5-2']]) {
+    old.delete('cx'); made.length = 0;
+    const r = addMember({ member: 'api', projectId: 'p9', model: want }, api2, {});
+    assert.deepEqual([r.members[0].model, made[0].args.slice(0, 2)], [id, ['--model', id]]);
+  }
+  old.delete('cx');
+  assert.throws(() => addMember({ member: 'api', projectId: 'p9', model: 'gpt-6' }, api2, {}), /Unknown model/);
+  assert.throws(() => addMember({ member: 'codex', projectId: 'p9', model: 'opus' }, api2, {}), /only for the api member/);
+  made.length = 0; addMember({ member: 'api', projectId: 'p9' }, api2, {}); // the default stays Sonnet after a --model add
+  assert.equal(made[0].args[1], 'claude-sonnet-5-5');
 }
 calls.length = 0; // lowcost: Sonnet lead, two OpenCode builders on different cheap models
 const lc = createTeam({ preset: 'lowcost', projectId: 'p4', cwd: '/tmp' }, api, {});

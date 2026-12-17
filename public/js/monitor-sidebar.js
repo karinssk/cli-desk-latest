@@ -190,6 +190,9 @@ export function renderSessionMonitor() {
   document.getElementById('monitor-team-heading').textContent = details.teamId ? 'Team sessions' : 'Project sessions · no team assigned';
   // Any session can open a new team; it opens in that session's project folder.
   document.getElementById('monitor-team-create').hidden = !entry;
+  // A team without an API member can add one (Claude on the user's API credit) with a chosen model.
+  document.getElementById('monitor-team-api').hidden = !entry || !details.teamId
+    || [...state.terms.values()].some(peer => peer.details?.teamId === details.teamId && peer.details?.role === 'API');
   const counts = new Map();
   for (const [, peer] of peers) counts.set(sessionStatus(peer), (counts.get(sessionStatus(peer)) || 0) + 1);
   document.getElementById('monitor-team-summary').textContent = [...counts].map(([status, count]) => `${count} ${status.toLowerCase()}`).join(' · ');
@@ -481,6 +484,13 @@ document.getElementById('monitor-team-create-btn').addEventListener('click', e =
   btn.disabled = true;
   setTimeout(() => { btn.disabled = false; }, 3000);
   send({ type: 'team.create', id: state.active, preset: document.getElementById('monitor-team-preset').value });
+});
+document.getElementById('monitor-team-api-btn').addEventListener('click', e => {
+  if (!state.active) return;
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  setTimeout(() => { btn.disabled = false; }, 3000);
+  send({ type: 'team.addMember', id: state.active, member: 'api', model: document.getElementById('monitor-team-api-model').value });
 });
 export function teamCreated(msg) {
   showToast(`${msg.members.map(m => m.name).join(', ')} opened. Give your task to ${msg.members[0].name}.`, { title: `Team ${msg.teamId}`, duration: 6000 });
